@@ -26,7 +26,7 @@ An **offline-first, adaptive local web tutoring app** built for an 11-year-old l
    ```
 3. **Windows:** Double-click **`Start_Amritha_Tutor.bat`**.  
    **macOS / Linux:** Run `./start_amritha_tutor.sh`.
-   - On the first run, it automatically installs dependencies (`npm install`), starts the local server on **`http://127.0.0.1:5173`** (localhost-only), and opens the app in her browser.
+   - On the first run, it automatically installs dependencies (`npm install`), builds the offline bundle, starts the local server on **`http://127.0.0.1:4173`** (localhost-only), and opens the app in her browser.
 
 ## Privacy & Safety Notice (Public Repository)
 

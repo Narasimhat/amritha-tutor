@@ -24,7 +24,17 @@ if not exist "node_modules" (
   )
 )
 
-echo Starting local server on http://127.0.0.1:5173 ...
-start "" "http://127.0.0.1:5173"
-call npm run dev
+if not exist "dist\index.html" (
+  echo Building app for fast offline launch...
+  call npm run build
+  if errorlevel 1 (
+    echo [ERROR] npm run build failed.
+    pause
+    exit /b 1
+  )
+)
+
+echo Starting local server on http://127.0.0.1:4173 ...
+start "" "http://127.0.0.1:4173"
+call npm run preview
 endlocal

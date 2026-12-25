@@ -47,7 +47,7 @@ export async function askAiCoach(
           'anthropic-dangerous-direct-browser-access': 'true'
         },
         body: JSON.stringify({
-          model: model || 'claude-3-5-haiku-latest',
+          model: model || 'claude-haiku-4-5',
           max_tokens: 220,
           system: SOCRATIC_SYSTEM_PROMPT,
           messages: [{ role: 'user', content: userMessage }]
@@ -100,7 +100,7 @@ export async function askAiCoach(
       },
       body: JSON.stringify({
         model: model || 'gpt-4o-mini',
-        max_tokens: 220,
+        max_completion_tokens: 220,
         messages: [
           { role: 'system', content: SOCRATIC_SYSTEM_PROMPT },
           { role: 'user', content: userMessage }

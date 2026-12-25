@@ -24,7 +24,7 @@ export function gcdBigInt(a, b) {
 export function parseRational(raw) {
   if (raw === null || raw === undefined) return null;
   let s = String(raw).normalize('NFKC').trim();
-  if (!s) return null;
+  if (!s || s.length > 64) return null;
 
   // Strip optional trailing units only if none expected — keep strict numeric syntax
   s = s.replace(/\u2212/g, '-'); // unicode minus -> ASCII hyphen
@@ -70,8 +70,12 @@ export function parseRational(raw) {
       num = d < 0n ? -n : n;
       den = d < 0n ? -d : d;
     } else {
-      // Decimal / integer (accepts '.' or ',' decimal separator, rejects multiple separators)
-      const normalizedDec = s.replace(/,/g, '.');
+      // Handle English thousands grouping (e.g. "1,000") vs European decimal comma (e.g. "0,5")
+      const normalizedDec = /^[+-]?\d{1,3}(,\d{3})+$/.test(s)
+        ? s.replace(/,/g, '')
+        : s.includes(',') && !s.includes('.')
+          ? s.replace(',', '.')
+          : s;
       const decMatch = normalizedDec.match(/^([+-]?)(\d+)(?:\.(\d+))?$/);
       if (!decMatch) {
         const leadingDot = normalizedDec.match(/^([+-]?)\.(\d+)$/);

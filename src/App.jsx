@@ -221,7 +221,13 @@ export default function App() {
 
   function updateAiConfig(patch) {
     const next = { ...aiSettings, ...patch };
-    if (!next.consentAccepted) next.enabled = false;
+    if (!next.consentAccepted) {
+      next.enabled = false;
+      next.apiKey = '';
+      forgetAiKey();
+      setAiSettings(next);
+      return;
+    }
     setAiSettings(next);
     saveAiSettings(next);
   }
@@ -592,8 +598,9 @@ export default function App() {
                   className="btn ghost"
                   onClick={() => {
                     if (window.confirm('Reset all local progress? Export a backup first if you want to keep it.')) {
+                      snapshotCurrentProfile();
                       commitProfile(createInitialProfile(ALL_SKILL_IDS, profile.learnerName));
-                      setStatusBanner('Progress reset.');
+                      setStatusBanner('Progress reset (previous state snapshotted in localStorage).');
                     }
                   }}
                 >
@@ -659,18 +666,20 @@ export default function App() {
                       />
                     </label>
                   </div>
-                  <div className="action-row">
-                    <button
-                      className="btn ghost"
-                      onClick={() => {
-                        forgetAiKey();
-                        setAiSettings({ enabled: false, consentAccepted: false, provider: 'openai', apiKey: '', model: '' });
-                        setStatusBanner('AI API key forgotten and removed from localStorage.');
-                      }}
-                    >
-                      🗑️ Forget API Key
-                    </button>
-                  </div>
+                </div>
+              )}
+              {(aiSettings.consentAccepted || aiSettings.apiKey) && (
+                <div className="action-row">
+                  <button
+                    className="btn ghost"
+                    onClick={() => {
+                      forgetAiKey();
+                      setAiSettings({ enabled: false, consentAccepted: false, provider: 'openai', apiKey: '', model: '' });
+                      setStatusBanner('AI API key forgotten and removed from localStorage.');
+                    }}
+                  >
+                    🗑️ Forget API Key
+                  </button>
                 </div>
               )}
             </div>

@@ -49,6 +49,9 @@ describe('profileStore safety & privacy', () => {
     expect(parsed.profile.skills['math.fractions'].tier).toBe(3);
     expect(parsed.profile.skills['evil.skill']).toBeUndefined();
     expect(({}).polluted).toBeUndefined();
+
+    const futureVer = parseImportBackup(JSON.stringify({ schemaVersion: 99, skills: {} }), ALL_SKILL_IDS);
+    expect(futureVer.ok).toBe(false);
   });
 
   it('names export backups amritha-progress-YYYY-MM-DD.backup.json and excludes AI keys', () => {

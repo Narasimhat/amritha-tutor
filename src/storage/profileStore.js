@@ -79,8 +79,28 @@ export function sanitizeProfile(raw, validSkillIds) {
   };
 }
 
+function pruneSnapshotKeys(store, prefix, keep = 3) {
+  try {
+    const matching = [];
+    for (let i = 0; i < (store.length || 0); i += 1) {
+      const k = store.key?.(i);
+      if (k && k.startsWith(prefix)) matching.push(k);
+    }
+    matching.sort();
+    while (matching.length > keep) {
+      const oldest = matching.shift();
+      store.removeItem(oldest);
+    }
+  } catch {
+    // ignore
+  }
+}
+
 export function migrateProfile(parsed, validSkillIds) {
-  // Future schemaVersion migrations hook here
+  const ver = Number(parsed?.schemaVersion ?? 1);
+  if (Number.isFinite(ver) && ver > 1) {
+    throw new Error(`Unsupported newer profile schemaVersion: ${ver}`);
+  }
   return sanitizeProfile(parsed, validSkillIds);
 }
 
@@ -100,16 +120,19 @@ export function loadProfile(validSkillIds, { storage, nowMs = Date.now() } = {})
     }
     return { profile: migrateProfile(parsed, validSkillIds), recoveredFromCorrupt: false };
   } catch {
-    // Preserve corrupt blob under a timestamped backup key instead of silently overwriting
+    const fresh = createInitialProfile(validSkillIds, 'Amritha');
+    // Preserve corrupt blob under a timestamped backup key and immediately write clean profile to stop reload pileup
     try {
       const rawText = store.getItem(PROFILE_KEY);
       if (rawText) {
         store.setItem(`${PROFILE_KEY}.corrupt.${nowMs}`, rawText);
+        pruneSnapshotKeys(store, `${PROFILE_KEY}.corrupt.`, 3);
       }
+      store.setItem(PROFILE_KEY, JSON.stringify(fresh));
     } catch {
       // Ignore quota/private-mode errors on backup copy
     }
-    return { profile: createInitialProfile(validSkillIds, 'Amritha'), recoveredFromCorrupt: true };
+    return { profile: fresh, recoveredFromCorrupt: true };
   }
 }
 
@@ -165,6 +188,10 @@ export function parseImportBackup(rawText, validSkillIds) {
     if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
       return { ok: false, error: 'Backup JSON does not contain a valid profile.' };
     }
+    const ver = Number(candidate.schemaVersion ?? parsed?.schemaVersion ?? 1);
+    if (Number.isFinite(ver) && ver > 1) {
+      return { ok: false, error: `Backup schemaVersion ${ver} is newer than this app supports.` };
+    }
     const sanitized = sanitizeProfile(candidate, validSkillIds);
     const practicedCount = Object.values(sanitized.skills).filter((s) => s.attempts > 0 || s.mastery > 0).length;
     return {
@@ -189,6 +216,7 @@ export function snapshotCurrentProfile({ storage, nowMs = Date.now() } = {}) {
     const current = store.getItem(PROFILE_KEY);
     if (current) {
       store.setItem(`${PROFILE_KEY}.preimport.${nowMs}`, current);
+      pruneSnapshotKeys(store, `${PROFILE_KEY}.preimport.`, 3);
     }
   } catch {
     // Ignore storage quota errors

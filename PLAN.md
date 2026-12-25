@@ -67,9 +67,10 @@ Active multi-agent task board and handoff log across
 
 ## Stage 5 — Cross-Model Audit & Final Verification (`Claude` or `Antigravity`)
 
-- [ ] Independent review of git diff (`npm test` + `npm run build`)
-- [ ] Privacy & secret scan (0 PII, 0 API keys)
-- [ ] Create public GitHub repo and push `main`
+- [x] Independent review by a model different from the implementer (Claude `2.1.358`)
+- [x] Fixed all 6 Claude Stage 5 findings (production `vite preview` launchers + strict CSP, `Forget API Key` + revoke cleanup, `claude-haiku-4-5` & `max_completion_tokens`, corrupt/preimport snapshot pruning + `schemaVersion > 1` guard + Reset snapshot, 64-char math cap + `1,000` grouping, expanded `scan-privacy.mjs`)
+- [x] Re-verified `npm test`, `npm run build`, and `npm run scan` PASS
+- [ ] Push `main` to public GitHub repo (after GitHub sign-in on PC)
 
 ## Stage Handoff Log
 
@@ -78,3 +79,4 @@ Active multi-agent task board and handoff log across
 | 2026-12-26 | Stage 1 (Spec) | Antigravity | `AGENTS.md`, `CLAUDE.md`, `PLAN.md`, `.gitignore` | Bootstrapped `amritha-tutor` repo and drafted 5-subject adaptive tutoring spec, engine contract, and public-repo privacy rules. | Claude (Stage 2 architecture & edge-case audit) |
 | 2026-12-26 | Stage 2 (Design) | Claude (`2.1.358`) | `PLAN.md`, `.gitignore` | Audited adaptive engine, exact-rational math, German NFC/umlauts, seeded PRNG, storage/import safety, BYOK CORS/privacy, and CSP/scan guards; locked 10 concrete directives for Stage 3. | Codex (Stage 3 implementation & tests) |
 | 2026-12-26 | Stage 3 (Build & Test) | Antigravity | `package.json`, `vite.config.js`, `index.html`, `src/**`, `tests/**`, `scripts/scan-privacy.mjs`, `Start_Amritha_Tutor.bat`, `start_amritha_tutor.sh`, `README.md` | Built complete 5-subject (20-skill) offline-first adaptive tutor implementing all 10 Claude Stage 2 directives. Verified `npm test` (5 files, 16/16 tests incl. 500-seed generator sweeps), `npm run build` (702ms), and `npm run scan` PASS. | Claude (Stage 5 independent cross-review) |
+| 2026-12-26 | Stage 5 (Cross-Review & Fix) | Claude (`2.1.358`) → Antigravity | `index.html`, `Start_Amritha_Tutor.bat`, `start_amritha_tutor.sh`, `src/engine/normalize.js`, `src/services/aiTutor.js`, `src/storage/profileStore.js`, `src/App.jsx`, `scripts/scan-privacy.mjs`, `tests/**`, `README.md`, `PLAN.md` | Claude caught CSP vs Vite dev preamble conflict, consent-revoke key handling, stale model defaults, snapshot pileup + `schemaVersion > 1`, math length/thousands edge cases, and extra backup patterns. Fixed all 6, re-ran `npm test` + `npm run build` + `npm run scan` PASS, and merged `feat/v1-adaptive-tutor` into `main`. | User (GitHub sign-in on PC + push `main`, then install on Amritha's PC) |

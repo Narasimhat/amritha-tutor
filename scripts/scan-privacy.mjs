@@ -22,8 +22,8 @@ function walk(dir) {
       findings.push({ file: rel, reason: 'Committed .env file' });
       continue;
     }
-    if (entry.isFile() && /\.backup\.json$/i.test(entry.name)) {
-      findings.push({ file: rel, reason: 'Committed learner backup JSON' });
+    if (entry.isFile() && (/\.backup\.json$/i.test(entry.name) || /\.profile\.json$/i.test(entry.name) || /^amritha-progress-.*\.json$/i.test(entry.name))) {
+      findings.push({ file: rel, reason: 'Committed learner backup/profile JSON' });
       continue;
     }
 

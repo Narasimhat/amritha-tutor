@@ -7,7 +7,9 @@ describe('normalize & deterministic grading', () => {
     expect(parseRational('0,5')).toEqual({ num: 1n, den: 2n, isSimplified: true });
     expect(parseRational('50%')).toEqual({ num: 1n, den: 2n, isSimplified: true });
     expect(parseRational('1 1/2')).toEqual({ num: 3n, den: 2n, isSimplified: true });
+    expect(parseRational('1,000')).toEqual({ num: 1000n, den: 1n, isSimplified: true });
     expect(parseRational('1/0')).toBeNull();
+    expect(parseRational('0.' + '9'.repeat(100))).toBeNull();
 
     const fracItem = { answerType: 'fraction', answer: '1/2', requireSimplified: true };
     expect(checkAnswer(fracItem, '1/2').isCorrect).toBe(true);
