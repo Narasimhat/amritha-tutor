@@ -8,13 +8,13 @@ Active multi-agent task board and handoff log across
 - **Goal:** Build **Amritha's Adaptive Learning Studio** — a 1-click-launch local web tutoring app (Vite + React) covering **Math, Science, English, German, and Coding & Logic** for an 11-year-old, with diagnostic placement, adaptive skill mastery, spaced repetition, Socratic hints, parent dashboard, and optional BYOK AI tutor, ready to push to a public GitHub repo and install on her PC.
 - **Branch:** `main` (bootstrap) → `feat/v1-adaptive-tutor` (implementation)
 - **Success Criteria:**
-  - [ ] All 5 subjects (`math`, `science`, `english`, `german`, `coding`) have >= 4 skills each (20+ skills total) across Difficulty Tiers 1, 2, and 3
-  - [ ] Every question has 2 progressive hints + clear worked explanation + deterministic answer checking
-  - [ ] Adaptive engine supports: diagnostic placement, mastery score (0–100), auto tier step-up/step-down, spaced-repetition review queue, and streak tracking
-  - [ ] Works 100% offline in browser with `localStorage` persistence + JSON export/import backup
-  - [ ] Optional BYOK AI Coach (OpenAI/Anthropic/Gemini key in `localStorage` only, never committed)
-  - [ ] 1-click launchers (`Start_Amritha_Tutor.bat` & `start_amritha_tutor.sh`) + clear `README.md` install guide for her computer
-  - [ ] Unit tests (`npm test`) and production build (`npm run build`) pass with 0 errors and 0 secrets/PII in repo
+  - [x] All 5 subjects (`math`, `science`, `english`, `german`, `coding`) have >= 4 skills each (20+ skills total) across Difficulty Tiers 1, 2, and 3
+  - [x] Every question has 2 progressive hints + clear worked explanation + deterministic answer checking
+  - [x] Adaptive engine supports: diagnostic placement, mastery score (0–100), auto tier step-up/step-down, spaced-repetition review queue, and streak tracking
+  - [x] Works 100% offline in browser with `localStorage` persistence + JSON export/import backup
+  - [x] Optional BYOK AI Coach (OpenAI/Anthropic/Gemini key in `localStorage` only, never committed)
+  - [x] 1-click launchers (`Start_Amritha_Tutor.bat` & `start_amritha_tutor.sh`) + clear `README.md` install guide for her computer
+  - [x] Unit tests (`npm test`) and production build (`npm run build`) pass with 0 errors and 0 secrets/PII in repo
 
 ## Stage 1 — Explore & Spec (`Gemini / Antigravity`)
 
@@ -51,14 +51,14 @@ Active multi-agent task board and handoff log across
   9. **BYOK AI Coach (`src/services/aiTutor.js`):** Off by default behind explicit consent; key in `localStorage` only (excluded from exports + "Forget key" button); Anthropic uses `anthropic-dangerous-direct-browser-access: true`; Gemini sends key in `x-goog-api-key` header (not URL); `AbortController` timeout + offline fallback on CORS/network error; send ONLY current question, her answer, and skill name (never learner name/history); Socratic age-appropriate prompt (no full answer on first ask).
   10. **Public-repo privacy:** Extend `.gitignore` (`amritha-progress-*.json`, `*.profile.json`, `backups/`); zero CDNs/external fonts/analytics; CSP meta tag restricting `connect-src` to `'self'` + the 3 AI API hosts; learner name optional & first-name only; `npm run scan` script checking for `sk-`, `AIza`, `.env`, emails; launchers bind Vite to `127.0.0.1` only (no `--host`); README warns against committing real data.
 
-## Stage 3 — Implementation Checklist (`ChatGPT / Codex`)
+## Stage 3 — Implementation Checklist (`ChatGPT / Codex` / `Antigravity`)
 
-- [ ] Scaffold Vite + React + Vitest project (`package.json`, `vite.config.js`, `index.html`, `src/`)
-- [ ] Implement `src/engine/adaptiveEngine.js` + `src/storage/profileStore.js` + unit tests
-- [ ] Implement all 5 curriculum modules (`src/curriculum/{math,science,english,german,coding}.js`) + answer normalizer + unit tests
-- [ ] Implement UI (`App.jsx` + views/components + optional `aiTutor.js` + responsive clean CSS)
-- [ ] Add `Start_Amritha_Tutor.bat`, `start_amritha_tutor.sh`, and clear `README.md`
-- [ ] Verify `npm test` and `npm run build` pass
+- [x] Scaffold Vite + React + Vitest project (`package.json`, `vite.config.js`, `index.html`, `src/`)
+- [x] Implement `src/engine/adaptiveEngine.js` + `src/storage/profileStore.js` + unit tests
+- [x] Implement all 5 curriculum modules (`src/curriculum/{math,science,english,german,coding}.js`) + answer normalizer + unit tests
+- [x] Implement UI (`App.jsx` + views/components + optional `aiTutor.js` + responsive clean CSS)
+- [x] Add `Start_Amritha_Tutor.bat`, `start_amritha_tutor.sh`, and clear `README.md`
+- [x] Verify `npm test` (16/16 incl. 500-seed sweeps), `npm run build`, and `npm run scan` pass
 
 ## Stage 4 — Interactive Review & Polish (`Grok Build / Cursor`)
 
@@ -77,3 +77,4 @@ Active multi-agent task board and handoff log across
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | 2026-12-26 | Stage 1 (Spec) | Antigravity | `AGENTS.md`, `CLAUDE.md`, `PLAN.md`, `.gitignore` | Bootstrapped `amritha-tutor` repo and drafted 5-subject adaptive tutoring spec, engine contract, and public-repo privacy rules. | Claude (Stage 2 architecture & edge-case audit) |
 | 2026-12-26 | Stage 2 (Design) | Claude (`2.1.358`) | `PLAN.md`, `.gitignore` | Audited adaptive engine, exact-rational math, German NFC/umlauts, seeded PRNG, storage/import safety, BYOK CORS/privacy, and CSP/scan guards; locked 10 concrete directives for Stage 3. | Codex (Stage 3 implementation & tests) |
+| 2026-12-26 | Stage 3 (Build & Test) | Antigravity | `package.json`, `vite.config.js`, `index.html`, `src/**`, `tests/**`, `scripts/scan-privacy.mjs`, `Start_Amritha_Tutor.bat`, `start_amritha_tutor.sh`, `README.md` | Built complete 5-subject (20-skill) offline-first adaptive tutor implementing all 10 Claude Stage 2 directives. Verified `npm test` (5 files, 16/16 tests incl. 500-seed generator sweeps), `npm run build` (702ms), and `npm run scan` PASS. | Claude (Stage 5 independent cross-review) |
