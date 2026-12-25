@@ -1,0 +1,21 @@
+# Dependencies & build
+node_modules/
+dist/
+.vite/
+
+# Local secrets & environment
+.env
+.env.*
+!.env.example
+
+# Learner progress backups & local data (never commit to public repo)
+*.backup.json
+learner_data/
+progress_exports/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/
