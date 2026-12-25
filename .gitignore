@@ -10,6 +10,9 @@ dist/
 
 # Learner progress backups & local data (never commit to public repo)
 *.backup.json
+amritha-progress-*.json
+*.profile.json
+backups/
 learner_data/
 progress_exports/
 

@@ -39,10 +39,17 @@ Active multi-agent task board and handoff log across
 
 ## Stage 2 — Architecture & Edge Cases (`Claude`)
 
-- **Design Decisions:**
-  - Pending Stage 2 audit by Claude (`invoke-stage.ps1 -Stage 2`).
-- **Edge Cases / Risks to Watch:**
-  - Fractional/equivalent answers in Math (e.g. `1/2` vs `0.5` vs `2/4`), case/whitespace/umlaut tolerance in German (`ä/ae`, `ß/ss`), deterministic seeding for tests, corrupted `localStorage` recovery, safe browser-side BYOK CORS/error handling.
+- **Locked Design Directives (from Claude Stage 2 audit):**
+  1. **Engine purity & state:** Add `missStreak` to skill state; inject `now` into every engine function (no `Date.now()` inside engine); clamp mastery `0..100`; reset `streak` and `missStreak` on tier change; hint-assisted correct answers never promote a tier.
+  2. **Diagnostic placement:** Per subject, `0/2` → Tier 1 / mastery `25`, `1/2` → Tier 2 / `55`, `2/2` → Tier 3 / `75`; fixed-seed items; `"I don't know"` counts as wrong; seed `nextReviewAt` to +1 day; retakes never lower existing progress unless user confirms.
+  3. **Spaced repetition:** Compute interval from post-update mastery, but any wrong answer forces review next day; due when `nextReviewAt <= now` (invalid/clock-skewed dates also due); break ties deterministically by `skillId`; cap daily review queue at 10.
+  4. **Answer normalizer (`src/engine/normalize.js`):** Each item declares `answerType` (`number`, `fraction`, `text`, `choice`, `code`). Math uses NFKC, accepts `,` decimal separator, parses `a/b`, mixed numbers (`1 1/2`), decimals, percentages, and compares exact rationals (`BigInt` + `gcd`); unsimplified fractions accepted only when `requireSimplified: false`.
+  5. **German & English:** German applies NFC first, accepts `ä/ae`, `ö/oe`, `ü/ue`, `ß/ss` both directions (not bare `a` unless allowed); articles (`der/die/das`) exact case-insensitive. English uses `acceptedAnswers[]`. Creative writing is a self-check rubric only and never feeds mastery.
+  6. **Coding answers:** Never use `eval`/`Function`; trace/debugging items are `choice` or exact-token match with normalized whitespace.
+  7. **Seeded generators:** `mulberry32` PRNG keyed by `(skill, tier, counter)` with seed stored per attempt; reject degenerate outputs (div-by-zero, negative lengths, repeats of last 5); unit test sweeps 500 seeds/generator verifying solvability + 2 hints + explanation.
+  8. **Storage safety (`src/storage/profileStore.js`):** Single key `amritha.profile.v1` with `schemaVersion` + migration hook; `try/catch` all storage/`JSON.parse`; on corrupt data copy raw blob to `amritha.profile.v1.corrupt.<ts>` before starting fresh; import caps at 1 MB, clamps fields, strips unknown skill IDs and `__proto__`/`constructor`, previews & confirms after snapshotting; exports named `amritha-progress-YYYY-MM-DD.backup.json`.
+  9. **BYOK AI Coach (`src/services/aiTutor.js`):** Off by default behind explicit consent; key in `localStorage` only (excluded from exports + "Forget key" button); Anthropic uses `anthropic-dangerous-direct-browser-access: true`; Gemini sends key in `x-goog-api-key` header (not URL); `AbortController` timeout + offline fallback on CORS/network error; send ONLY current question, her answer, and skill name (never learner name/history); Socratic age-appropriate prompt (no full answer on first ask).
+  10. **Public-repo privacy:** Extend `.gitignore` (`amritha-progress-*.json`, `*.profile.json`, `backups/`); zero CDNs/external fonts/analytics; CSP meta tag restricting `connect-src` to `'self'` + the 3 AI API hosts; learner name optional & first-name only; `npm run scan` script checking for `sk-`, `AIza`, `.env`, emails; launchers bind Vite to `127.0.0.1` only (no `--host`); README warns against committing real data.
 
 ## Stage 3 — Implementation Checklist (`ChatGPT / Codex`)
 
@@ -69,3 +76,4 @@ Active multi-agent task board and handoff log across
 | Date | Stage | Tool | Scope / Files | Summary | Next Tool |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | 2026-12-26 | Stage 1 (Spec) | Antigravity | `AGENTS.md`, `CLAUDE.md`, `PLAN.md`, `.gitignore` | Bootstrapped `amritha-tutor` repo and drafted 5-subject adaptive tutoring spec, engine contract, and public-repo privacy rules. | Claude (Stage 2 architecture & edge-case audit) |
+| 2026-12-26 | Stage 2 (Design) | Claude (`2.1.358`) | `PLAN.md`, `.gitignore` | Audited adaptive engine, exact-rational math, German NFC/umlauts, seeded PRNG, storage/import safety, BYOK CORS/privacy, and CSP/scan guards; locked 10 concrete directives for Stage 3. | Codex (Stage 3 implementation & tests) |
