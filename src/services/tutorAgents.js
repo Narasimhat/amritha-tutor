@@ -88,12 +88,25 @@ function styleDescription(styleId) {
   return found ? `${found.label} (${found.desc})` : 'Visual & Diagrams';
 }
 
+async function readHttpError(response, label) {
+  try {
+    const data = await response.json();
+    const detail = data?.error?.message || data?.message || '';
+    if (detail) {
+      return `${label} HTTP ${response.status}: ${String(detail).slice(0, 140)}`;
+    }
+  } catch {
+    // ignore non-JSON error body
+  }
+  return `${label} HTTP ${response.status}`;
+}
+
 /**
  * Low-level provider caller supporting Ollama, OpenAI, Anthropic, and Gemini.
  */
 export async function callLlmProvider(
   { provider, apiKey, model, ollamaUrl = OLLAMA_DEFAULT_URL, systemPrompt, messages, maxTokens = 320 },
-  { fetchImpl = globalThis.fetch, timeoutMs = 20000 } = {}
+  { fetchImpl = globalThis.fetch, timeoutMs = 30000 } = {}
 ) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -142,36 +155,53 @@ export async function callLlmProvider(
           messages: messages.map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content }))
         })
       });
-      if (!response.ok) return { ok: false, offlineFallback: true, error: `Anthropic HTTP ${response.status}` };
+      if (!response.ok) return { ok: false, offlineFallback: true, error: await readHttpError(response, 'Anthropic') };
       const data = await response.json();
       const text = data?.content?.[0]?.text || '';
       return text ? { ok: true, text } : { ok: false, offlineFallback: true, error: 'Empty Anthropic reply' };
     }
 
     if (provider === 'gemini') {
-      const targetModel = encodeURIComponent(model || 'gemini-2.5-flash');
-      const response = await fetchImpl(
-        `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent`,
-        {
-          method: 'POST',
-          signal: controller.signal,
-          headers: {
-            'content-type': 'application/json',
-            'x-goog-api-key': key
-          },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemPrompt }] },
-            contents: messages.map((m) => ({
-              role: m.role === 'assistant' ? 'model' : 'user',
-              parts: [{ text: m.content }]
-            }))
-          })
+      const primaryModel = model || 'gemini-helium';
+      const candidates = primaryModel === 'gemini-helium' ? ['gemini-helium', 'gemini-3.5-flash-lite'] : [primaryModel];
+      let lastError = 'Gemini request failed';
+      for (const candidate of candidates) {
+        const targetModel = encodeURIComponent(candidate);
+        const response = await fetchImpl(
+          `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent`,
+          {
+            method: 'POST',
+            signal: controller.signal,
+            headers: {
+              'content-type': 'application/json',
+              'x-goog-api-key': key
+            },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemPrompt }] },
+              contents: messages.map((m) => ({
+                role: m.role === 'assistant' ? 'model' : 'user',
+                parts: [{ text: m.content }]
+              })),
+              generationConfig: {
+                thinkingConfig: { thinkingLevel: 'minimal' }
+              }
+            })
+          }
+        );
+        if (response.ok) {
+          const data = await response.json();
+          const parts = data?.candidates?.[0]?.content?.parts || [];
+          const text = parts.filter((p) => !p.thought && p.text).map((p) => p.text).join('') || parts[0]?.text || '';
+          if (text) return { ok: true, text };
+          lastError = 'Empty Gemini reply';
+          continue;
         }
-      );
-      if (!response.ok) return { ok: false, offlineFallback: true, error: `Gemini HTTP ${response.status}` };
-      const data = await response.json();
-      const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-      return text ? { ok: true, text } : { ok: false, offlineFallback: true, error: 'Empty Gemini reply' };
+        lastError = await readHttpError(response, 'Gemini');
+        if (response.status !== 503 && response.status !== 429) {
+          return { ok: false, offlineFallback: true, error: lastError };
+        }
+      }
+      return { ok: false, offlineFallback: true, error: lastError };
     }
 
     if (provider === 'grok') {
@@ -188,7 +218,7 @@ export async function callLlmProvider(
           messages: [{ role: 'system', content: systemPrompt }, ...messages]
         })
       });
-      if (!response.ok) return { ok: false, offlineFallback: true, error: `Grok HTTP ${response.status}` };
+      if (!response.ok) return { ok: false, offlineFallback: true, error: await readHttpError(response, 'Grok') };
       const data = await response.json();
       const text = data?.choices?.[0]?.message?.content || '';
       return text ? { ok: true, text } : { ok: false, offlineFallback: true, error: 'Empty Grok reply' };
@@ -208,7 +238,7 @@ export async function callLlmProvider(
         messages: [{ role: 'system', content: systemPrompt }, ...messages]
       })
     });
-    if (!response.ok) return { ok: false, offlineFallback: true, error: `OpenAI HTTP ${response.status}` };
+    if (!response.ok) return { ok: false, offlineFallback: true, error: await readHttpError(response, 'OpenAI') };
     const data = await response.json();
     const text = data?.choices?.[0]?.message?.content || '';
     return text ? { ok: true, text } : { ok: false, offlineFallback: true, error: 'Empty OpenAI reply' };

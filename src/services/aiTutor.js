@@ -64,7 +64,7 @@ export async function askAiCoach(
     }
 
     if (provider === 'gemini') {
-      const targetModel = encodeURIComponent(model || 'gemini-2.5-flash');
+      const targetModel = encodeURIComponent(model || 'gemini-helium');
       response = await fetchImpl(
         `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent`,
         {
@@ -76,7 +76,10 @@ export async function askAiCoach(
           },
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: SOCRATIC_SYSTEM_PROMPT }] },
-            contents: [{ role: 'user', parts: [{ text: userMessage }] }]
+            contents: [{ role: 'user', parts: [{ text: userMessage }] }],
+            generationConfig: {
+              thinkingConfig: { thinkingLevel: 'minimal' }
+            }
           })
         }
       );
@@ -84,7 +87,8 @@ export async function askAiCoach(
         return { ok: false, offlineFallback: true, message: `AI Coach unavailable (HTTP ${response.status}). Offline hints are still ready!` };
       }
       const data = await response.json();
-      const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      const parts = data?.candidates?.[0]?.content?.parts || [];
+      const text = parts.filter((p) => !p.thought && p.text).map((p) => p.text).join('') || parts[0]?.text || '';
       return text
         ? { ok: true, text }
         : { ok: false, offlineFallback: true, message: 'Empty response from AI Coach. Try the offline hints!' };

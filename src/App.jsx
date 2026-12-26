@@ -37,6 +37,7 @@ import {
 import {
   OLLAMA_DEFAULT_MODEL,
   OLLAMA_DEFAULT_URL,
+  callLlmProvider,
   runConceptGuide,
   runCurriculumBuilder,
   runMentorSummary,
@@ -88,6 +89,48 @@ export default function App() {
   const [importPreview, setImportPreview] = useState(null);
   const [importError, setImportError] = useState('');
   const [statusBanner, setStatusBanner] = useState('');
+  const [apiTestLoading, setApiTestLoading] = useState(false);
+  const [apiTestResults, setApiTestResults] = useState(null);
+
+  async function handleTestApiKeys() {
+    setApiTestLoading(true);
+    setApiTestResults(null);
+    const providers = [
+      { id: 'gemini', label: 'Google Gemini' },
+      { id: 'anthropic', label: 'Anthropic Claude' },
+      { id: 'openai', label: 'OpenAI' },
+      { id: 'grok', label: 'Grok (xAI)' }
+    ];
+    if (aiSettings.ollamaEnabled) {
+      providers.push({ id: 'ollama', label: 'Local Ollama' });
+    }
+    const results = await Promise.all(
+      providers.map(async ({ id, label }) => {
+        if (id !== 'ollama' && (!aiSettings.consentAccepted || !String(aiSettings.keys?.[id] || '').trim())) {
+          return { id, label, status: 'skipped', detail: 'No key entered' };
+        }
+        const t0 = Date.now();
+        const res = await callLlmProvider(
+          {
+            provider: id,
+            apiKey: aiSettings.keys?.[id] || '',
+            model: aiSettings.models?.[id] || '',
+            ollamaUrl: aiSettings.ollamaUrl || OLLAMA_DEFAULT_URL,
+            systemPrompt: 'Reply with only the single word OK.',
+            messages: [{ role: 'user', content: 'Ping' }],
+            maxTokens: 16
+          },
+          { timeoutMs: 30000 }
+        );
+        const ms = Date.now() - t0;
+        return res.ok
+          ? { id, label, status: 'ok', detail: `Connected (${ms} ms)` }
+          : { id, label, status: 'error', detail: res.error || 'Connection failed' };
+      })
+    );
+    setApiTestResults(results);
+    setApiTestLoading(false);
+  }
 
   const now = new Date();
   const dueReviews = useMemo(() => getDueReviewQueue(profile, now), [profile]);
@@ -1018,7 +1061,7 @@ export default function App() {
                       value={aiSettings.routing?.[role] || 'gemini'}
                       onChange={(e) => updateAiConfig({ routing: { [role]: e.target.value } })}
                     >
-                      <option value="gemini">Google Gemini (gemini-2.5-flash)</option>
+                      <option value="gemini">Google Gemini (gemini-helium)</option>
                       <option value="anthropic">Anthropic Claude (claude-haiku-4-5)</option>
                       <option value="openai">OpenAI (gpt-4o-mini)</option>
                       <option value="grok">Grok / xAI (grok-3-mini)</option>
@@ -1061,18 +1104,44 @@ export default function App() {
                 )}
               </div>
 
-              {(aiSettings.consentAccepted || hasAnyCloudKey) && (
+              {(aiSettings.consentAccepted || hasAnyCloudKey || aiSettings.ollamaEnabled) && (
                 <div className="action-row" style={{ marginTop: 12 }}>
                   <button
-                    className="btn ghost"
-                    onClick={() => {
-                      forgetAiKey();
-                      setAiSettings(createDefaultAiSettings());
-                      setStatusBanner('All API keys forgotten and removed from localStorage.');
-                    }}
+                    type="button"
+                    className="btn primary"
+                    disabled={apiTestLoading}
+                    onClick={handleTestApiKeys}
                   >
-                    🗑️ Forget All API Keys
+                    {apiTestLoading ? 'Testing API Keys...' : '🧪 Test All API Keys'}
                   </button>
+                  {(aiSettings.consentAccepted || hasAnyCloudKey) && (
+                    <button
+                      type="button"
+                      className="btn ghost"
+                      onClick={() => {
+                        forgetAiKey();
+                        setAiSettings(createDefaultAiSettings());
+                        setApiTestResults(null);
+                        setStatusBanner('All API keys forgotten and removed from localStorage.');
+                      }}
+                    >
+                      🗑️ Forget All API Keys
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {apiTestResults && (
+                <div className="ai-box" style={{ marginTop: 12 }}>
+                  <strong>🧪 API Connection Check:</strong>
+                  <ul style={{ margin: '8px 0 0 18px' }}>
+                    {apiTestResults.map((r) => (
+                      <li key={r.id}>
+                        {r.status === 'ok' ? '✅' : r.status === 'skipped' ? '⚪' : '❌'}{' '}
+                        <strong>{r.label}:</strong> {r.detail}
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               )}
             </div>
