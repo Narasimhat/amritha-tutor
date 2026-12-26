@@ -92,9 +92,12 @@ export default function App() {
   const dueReviews = useMemo(() => getDueReviewQueue(profile, now), [profile]);
   const recommendedSkills = useMemo(() => recommendNextSkills(profile, now, 3), [profile]);
 
-  function commitProfile(nextProfile) {
-    setProfile(nextProfile);
-    saveProfile(nextProfile);
+  function commitProfile(nextOrUpdater) {
+    setProfile((prev) => {
+      const next = typeof nextOrUpdater === 'function' ? nextOrUpdater(prev) : nextOrUpdater;
+      saveProfile(next);
+      return next;
+    });
   }
 
   function startPractice(skillId, sourceProfile = profile) {
@@ -162,8 +165,12 @@ export default function App() {
   const learnerModel = profile.learnerModel || createInitialLearnerModel();
   const effectiveStyle = guideStyleId || learnerModel.preferredStyle || 'visual';
 
-  function updateLearnerModel(nextModel) {
-    commitProfile({ ...profile, learnerModel: nextModel });
+  function updateLearnerModel(nextOrUpdater) {
+    commitProfile((prev) => {
+      const curModel = prev.learnerModel || createInitialLearnerModel();
+      const nextModel = typeof nextOrUpdater === 'function' ? nextOrUpdater(curModel) : nextOrUpdater;
+      return { ...prev, learnerModel: nextModel };
+    });
   }
 
   async function requestAiHint(overrideStyle = null) {
@@ -184,11 +191,12 @@ export default function App() {
     setAiLoading(false);
     setAiReply({ text: res.coaching, styleUsed: res.styleUsed, source: res.source });
     if (res.misconceptionTag && res.misconceptionNote) {
-      updateLearnerModel(
+      const nowIso = new Date().toISOString();
+      updateLearnerModel((cur) =>
         recordMisconception(
-          learnerModel,
+          cur,
           { skillId: activeSkillId, tag: res.misconceptionTag, note: res.misconceptionNote },
-          new Date().toISOString()
+          nowIso
         )
       );
     }
@@ -211,11 +219,10 @@ export default function App() {
       setStatusBanner(res.error);
       return;
     }
-    const nextModel = {
-      ...learnerModel,
-      customItems: [res.item, ...(learnerModel.customItems || [])].slice(0, 40)
-    };
-    updateLearnerModel(nextModel);
+    updateLearnerModel((cur) => ({
+      ...cur,
+      customItems: [res.item, ...(cur.customItems || [])].slice(0, 40)
+    }));
     setCurrentItem(res.item);
     setUserInput('');
     setHintsShown(0);
@@ -340,12 +347,15 @@ export default function App() {
   function updateAiConfig(patch) {
     const next = { ...aiSettings, ...patch };
     const isOllama = next.provider === 'ollama';
-    if (!isOllama && !next.consentAccepted) {
+    if (patch.consentAccepted === false) {
       next.enabled = false;
       next.apiKey = '';
       forgetAiKey();
       setAiSettings(next);
       return;
+    }
+    if (!isOllama && !next.consentAccepted) {
+      next.enabled = false;
     }
     setAiSettings(next);
     saveAiSettings(next);
@@ -1011,7 +1021,7 @@ export default function App() {
                     checked={aiSettings.consentAccepted}
                     onChange={(e) => updateAiConfig({ consentAccepted: e.target.checked, enabled: e.target.checked })}
                   />
-                  Parent consent: I understand anonymized questions (never learner name/history) will be sent from this browser to my chosen AI provider.
+                  Parent consent: I understand the current question, student attempt, and chosen interest tags (never learner name or full history) will be sent from this browser to my chosen AI provider.
                 </label>
               )}
 

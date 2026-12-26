@@ -1,3 +1,5 @@
+import { parseRational } from './normalize.js';
+
 /**
  * Pure Learner Model for v2 Interactive Multi-Agent Tutoring.
  * Tracks preferred teaching styles, per-style effectiveness, misconceptions,
@@ -127,13 +129,31 @@ export function getAlternativeStyle(currentStyleId) {
   return TEACHING_STYLE_IDS[(idx + 1) % TEACHING_STYLE_IDS.length];
 }
 
+export function sanitizeTag(tag) {
+  const clean = String(tag || 'general')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 40);
+  return clean || 'general';
+}
+
+export function sanitizeShortText(text, maxLen = 140) {
+  return String(text || '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/[<>]/g, '')
+    .trim()
+    .slice(0, maxLen);
+}
+
 /**
  * Record a diagnosed misconception (deduplicated by skillId + tag).
  */
 export function recordMisconception(learnerModel, { skillId, tag = 'general', note }, nowIso) {
-  const cleanNote = String(note || '').trim().slice(0, 180);
+  const cleanNote = sanitizeShortText(note, 140);
   if (!skillId || !cleanNote) return learnerModel;
-  const cleanTag = String(tag || 'general').trim().toLowerCase().slice(0, 40);
+  const cleanTag = sanitizeTag(tag);
   const id = `${skillId}:${cleanTag}`;
 
   const existing = (learnerModel.misconceptions || []).find((m) => m.id === id);
@@ -161,22 +181,28 @@ export function validateDynamicItem(raw, validSkillIds) {
   const answerType = allowedTypes.includes(raw.answerType) ? raw.answerType : null;
   if (!answerType) return null;
 
-  const prompt = String(raw.prompt || '').trim();
-  const answer = String(raw.answer || '').trim();
-  const explanation = String(raw.explanation || '').trim();
+  const prompt = String(raw.prompt || '').trim().slice(0, 600);
+  let answer = String(raw.answer || '').trim().slice(0, 120);
+  const explanation = String(raw.explanation || '').trim().slice(0, 400);
   const hints = Array.isArray(raw.hints)
-    ? raw.hints.map((h) => String(h || '').trim()).filter(Boolean).slice(0, 2)
+    ? raw.hints.map((h) => String(h || '').trim().slice(0, 200)).filter(Boolean).slice(0, 2)
     : [];
 
   if (prompt.length < 10 || !answer || explanation.length < 8 || hints.length < 2) {
     return null;
   }
 
+  if ((answerType === 'number' || answerType === 'fraction') && !parseRational(answer)) {
+    return null;
+  }
+
   let choices = undefined;
   if (answerType === 'choice') {
     if (!Array.isArray(raw.choices) || raw.choices.length < 2 || raw.choices.length > 5) return null;
-    choices = raw.choices.map((c) => String(c || '').trim()).filter(Boolean);
-    if (!choices.some((c) => c.toLowerCase() === answer.toLowerCase())) return null;
+    choices = raw.choices.map((c) => String(c || '').trim().slice(0, 120)).filter(Boolean);
+    const matchedChoice = choices.find((c) => c.toLowerCase() === answer.toLowerCase());
+    if (!matchedChoice) return null;
+    answer = matchedChoice; // snap to exact choice casing
   }
 
   const tier = Math.max(1, Math.min(3, Math.round(Number(raw.tier) || 2)));
@@ -189,13 +215,13 @@ export function validateDynamicItem(raw, validSkillIds) {
     answerType,
     language: raw.skillId.startsWith('german.') ? 'de' : undefined,
     requireSimplified: answerType === 'fraction',
-    prompt: prompt.slice(0, 600),
+    prompt,
     choices,
-    answer: answer.slice(0, 120),
+    answer,
     acceptedAnswers: Array.isArray(raw.acceptedAnswers)
-      ? raw.acceptedAnswers.map((a) => String(a || '').trim()).filter(Boolean).slice(0, 6)
-      : [answer.slice(0, 120)],
+      ? raw.acceptedAnswers.map((a) => String(a || '').trim().slice(0, 120)).filter(Boolean).slice(0, 6)
+      : [answer],
     hints,
-    explanation: explanation.slice(0, 400)
+    explanation
   };
 }
