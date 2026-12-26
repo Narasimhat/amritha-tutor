@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import QRCode from 'qrcode';
 import {
   ALL_SKILLS,
   ALL_SKILL_IDS,
@@ -34,6 +35,11 @@ import {
   saveProfile,
   snapshotCurrentProfile
 } from './storage/profileStore.js';
+import {
+  buildPairingUrl,
+  decodePairingToken,
+  encodePairingToken
+} from './storage/devicePairing.js';
 import {
   OLLAMA_DEFAULT_MODEL,
   OLLAMA_DEFAULT_URL,
@@ -91,6 +97,68 @@ export default function App() {
   const [statusBanner, setStatusBanner] = useState('');
   const [apiTestLoading, setApiTestLoading] = useState(false);
   const [apiTestResults, setApiTestResults] = useState(null);
+  const [showQrPanel, setShowQrPanel] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState('');
+  const [pairingInput, setPairingInput] = useState('');
+  const [pairingMessage, setPairingMessage] = useState('');
+
+  // Auto-import API keys if opened from a #setup=... pairing QR code, then scrub the URL immediately
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.location.hash.includes('setup=')) return;
+    const decoded = decodePairingToken(window.location.hash);
+    try {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    } catch {
+      // ignore history errors
+    }
+    if (decoded.ok) {
+      setAiSettings((prev) => {
+        const next = {
+          ...prev,
+          consentAccepted: decoded.aiPatch.consentAccepted,
+          keys: { ...prev.keys, ...decoded.aiPatch.keys },
+          routing: { ...prev.routing, ...decoded.aiPatch.routing }
+        };
+        saveAiSettings(next);
+        return next;
+      });
+      setStatusBanner(
+        `✅ Device paired! Imported ${decoded.keyCount} API key${decoded.keyCount === 1 ? '' : 's'} & settings onto this device.`
+      );
+    }
+  }, []);
+
+  async function handleToggleQrPanel() {
+    if (showQrPanel) {
+      setShowQrPanel(false);
+      return;
+    }
+    const url = buildPairingUrl(aiSettings);
+    try {
+      const dataUrl = await QRCode.toDataURL(url, {
+        width: 260,
+        margin: 2,
+        errorCorrectionLevel: 'L'
+      });
+      setQrDataUrl(dataUrl);
+      setShowQrPanel(true);
+    } catch {
+      setStatusBanner('Could not generate QR code. Try Copy 1-Tap Setup Code instead.');
+    }
+  }
+
+  function handleImportPairingCode(e) {
+    if (e) e.preventDefault();
+    const decoded = decodePairingToken(pairingInput);
+    if (!decoded.ok) {
+      setPairingMessage(`❌ ${decoded.error}`);
+      return;
+    }
+    updateAiConfig(decoded.aiPatch);
+    setPairingInput('');
+    setPairingMessage(`✅ Imported ${decoded.keyCount} API key${decoded.keyCount === 1 ? '' : 's'} & agent settings!`);
+    setStatusBanner('Device paired! All API keys are now saved on this device.');
+  }
 
   async function handleTestApiKeys() {
     setApiTestLoading(true);
@@ -1114,6 +1182,15 @@ export default function App() {
                   >
                     {apiTestLoading ? 'Testing API Keys...' : '🧪 Test All API Keys'}
                   </button>
+                  {hasAnyCloudKey && (
+                    <button
+                      type="button"
+                      className="btn secondary"
+                      onClick={handleToggleQrPanel}
+                    >
+                      {showQrPanel ? 'Hide Phone QR' : '📱 Pair iPhone (QR Code)'}
+                    </button>
+                  )}
                   {(aiSettings.consentAccepted || hasAnyCloudKey) && (
                     <button
                       type="button"
@@ -1122,6 +1199,8 @@ export default function App() {
                         forgetAiKey();
                         setAiSettings(createDefaultAiSettings());
                         setApiTestResults(null);
+                        setShowQrPanel(false);
+                        setQrDataUrl('');
                         setStatusBanner('All API keys forgotten and removed from localStorage.');
                       }}
                     >
@@ -1130,6 +1209,62 @@ export default function App() {
                   )}
                 </div>
               )}
+
+              {showQrPanel && qrDataUrl && (
+                <div className="ai-box" style={{ marginTop: 12 }}>
+                  <strong>📱 Scan with iPhone Camera to Copy All Keys in 1 Tap:</strong>
+                  <p className="muted small" style={{ margin: '6px 0 10px' }}>
+                    Point her iPhone camera at this QR code and tap the link. Keys travel only in the private URL <code>#</code> fragment (never sent to GitHub) and are cleared from the address bar immediately.
+                  </p>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'center' }}>
+                    <img
+                      src={qrDataUrl}
+                      alt="iPhone pairing QR code"
+                      width={220}
+                      height={220}
+                      style={{ borderRadius: 12, border: '1px solid var(--border)', background: '#fff' }}
+                    />
+                    <div className="stack" style={{ flex: '1 1 220px' }}>
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(`setup:${encodePairingToken(aiSettings)}`);
+                            setStatusBanner('Copied 1-Tap Setup Code! Paste it on her phone under "Import Setup Code".');
+                          } catch {
+                            setStatusBanner('Could not access clipboard.');
+                          }
+                        }}
+                      >
+                        📋 Copy 1-Tap Setup Code
+                      </button>
+                      <span className="muted small">
+                        Tip: If she already added the app to her iPhone Home Screen, tap <strong>Copy 1-Tap Setup Code</strong>, AirDrop/paste it once into <strong>Import Setup Code</strong> below inside the Home Screen app.
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <form onSubmit={handleImportPairingCode} style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
+                <label className="small muted" style={{ display: 'block', marginBottom: 6 }}>
+                  <strong>📥 Setting up a new phone?</strong> Paste a 1-Tap Setup Code (or pairing link) from your Mac:
+                </label>
+                <div className="action-row">
+                  <input
+                    type="password"
+                    value={pairingInput}
+                    onChange={(e) => setPairingInput(e.target.value)}
+                    placeholder="Paste setup:... code here"
+                    style={{ flex: '1 1 220px' }}
+                  />
+                  <button type="submit" className="btn secondary" disabled={!pairingInput.trim()}>
+                    Import Setup Code
+                  </button>
+                </div>
+                {pairingMessage && <p className="small" style={{ marginTop: 6 }}>{pairingMessage}</p>}
+              </form>
 
               {apiTestResults && (
                 <div className="ai-box" style={{ marginTop: 12 }}>
