@@ -259,24 +259,43 @@ export function getDueReviewQueue(profile, now, cap = MAX_DAILY_REVIEWS) {
 
 export function recommendNextSkills(profile, now, count = 3) {
   const due = getDueReviewQueue(profile, now, MAX_DAILY_REVIEWS);
-  const picked = [...due.slice(0, count)];
-  const pickedIds = new Set(picked.map((s) => s.skillId));
+  const allRemaining = Object.values(profile.skills || {})
+    .sort((a, b) => {
+      // Active low-mastery skills first, then unstarted, ties broken by skillId
+      const aActive = a.attempts > 0 ? 0 : 1;
+      const bActive = b.attempts > 0 ? 0 : 1;
+      if (aActive !== bActive) return aActive - bActive;
+      if (a.mastery !== b.mastery) return a.mastery - b.mastery;
+      return a.skillId.localeCompare(b.skillId);
+    });
 
-  if (picked.length < count) {
-    const remaining = Object.values(profile.skills || {})
-      .filter((s) => !pickedIds.has(s.skillId))
-      .sort((a, b) => {
-        // Active low-mastery skills first, then unstarted, ties broken by skillId
-        const aActive = a.attempts > 0 ? 0 : 1;
-        const bActive = b.attempts > 0 ? 0 : 1;
-        if (aActive !== bActive) return aActive - bActive;
-        if (a.mastery !== b.mastery) return a.mastery - b.mastery;
-        return a.skillId.localeCompare(b.skillId);
-      });
-    for (const s of remaining) {
-      if (picked.length >= count) break;
-      picked.push(s);
+  // Combine due reviews first, then prioritized remaining skills (deduplicated)
+  const ordered = [];
+  const seen = new Set();
+  for (const s of [...due, ...allRemaining]) {
+    if (!seen.has(s.skillId)) {
+      seen.add(s.skillId);
+      ordered.push(s);
     }
+  }
+
+  // Prefer distinct subjects across the recommended slots for engaging variety
+  const picked = [];
+  const usedSubjects = new Set();
+  const deferred = [];
+  for (const s of ordered) {
+    if (picked.length >= count) break;
+    const subj = String(s.skillId || '').split('.')[0];
+    if (!usedSubjects.has(subj)) {
+      usedSubjects.add(subj);
+      picked.push(s);
+    } else {
+      deferred.push(s);
+    }
+  }
+  for (const s of deferred) {
+    if (picked.length >= count) break;
+    picked.push(s);
   }
   return picked;
 }

@@ -37,9 +37,22 @@ import {
 } from './storage/profileStore.js';
 import {
   buildPairingUrl,
+  buildProgressSyncUrl,
   decodePairingToken,
-  encodePairingToken
+  decodeProgressToken,
+  encodePairingToken,
+  encodeProgressToken
 } from './storage/devicePairing.js';
+import {
+  computeDailyProgress,
+  getUnlockedCompanions
+} from './engine/gamification.js';
+import { playCorrectSound, playLevelUpSound } from './services/soundEffects.js';
+import { isSpeechSupported, speakText } from './services/speech.js';
+import Scratchpad from './components/Scratchpad.jsx';
+import FractionVisual from './components/FractionVisual.jsx';
+import SpaceCompanionCard from './components/SpaceCompanionCard.jsx';
+import CelebrationOverlay from './components/CelebrationOverlay.jsx';
 import {
   OLLAMA_DEFAULT_MODEL,
   OLLAMA_DEFAULT_URL,
@@ -101,32 +114,86 @@ export default function App() {
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [pairingInput, setPairingInput] = useState('');
   const [pairingMessage, setPairingMessage] = useState('');
+  const [showSyncQr, setShowSyncQr] = useState(false);
+  const [syncQrDataUrl, setSyncQrDataUrl] = useState('');
+  const [syncInput, setSyncInput] = useState('');
+  const [syncMessage, setSyncMessage] = useState('');
+  const [celebration, setCelebration] = useState(null);
 
-  // Auto-import API keys if opened from a #setup=... pairing QR code, then scrub the URL immediately
+  function triggerCelebration(title, subtitle) {
+    setCelebration({ title, subtitle });
+    setTimeout(() => setCelebration(null), 2800);
+  }
+
+  // Auto-import API keys (#setup=...) or progress (#sync=...) from QR code, then scrub URL immediately
   useEffect(() => {
-    if (typeof window === 'undefined' || !window.location.hash.includes('setup=')) return;
-    const decoded = decodePairingToken(window.location.hash);
+    if (typeof window === 'undefined') return;
+    const hash = window.location.hash || '';
+    if (!hash.includes('setup=') && !hash.includes('sync=')) return;
     try {
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
     } catch {
       // ignore history errors
     }
-    if (decoded.ok) {
-      setAiSettings((prev) => {
-        const next = {
-          ...prev,
-          consentAccepted: decoded.aiPatch.consentAccepted,
-          keys: { ...prev.keys, ...decoded.aiPatch.keys },
-          routing: { ...prev.routing, ...decoded.aiPatch.routing }
-        };
-        saveAiSettings(next);
-        return next;
+    if (hash.includes('setup=')) {
+      const decoded = decodePairingToken(hash);
+      if (decoded.ok) {
+        setAiSettings((prev) => {
+          const next = {
+            ...prev,
+            consentAccepted: decoded.aiPatch.consentAccepted,
+            keys: { ...prev.keys, ...decoded.aiPatch.keys },
+            routing: { ...prev.routing, ...decoded.aiPatch.routing }
+          };
+          saveAiSettings(next);
+          return next;
+        });
+        setStatusBanner(
+          `✅ Device paired! Imported ${decoded.keyCount} API key${decoded.keyCount === 1 ? '' : 's'} & settings onto this device.`
+        );
+      }
+    } else if (hash.includes('sync=')) {
+      setProfile((prev) => {
+        const res = decodeProgressToken(hash, prev);
+        if (!res.ok) return prev;
+        saveProfile(res.profile);
+        setStatusBanner(`✅ Progress synced! Updated ${res.syncedCount} skill${res.syncedCount === 1 ? '' : 's'} & ${res.profile.totalStars} ⭐ stars.`);
+        return res.profile;
       });
-      setStatusBanner(
-        `✅ Device paired! Imported ${decoded.keyCount} API key${decoded.keyCount === 1 ? '' : 's'} & settings onto this device.`
-      );
     }
   }, []);
+
+  async function handleToggleSyncQr() {
+    if (showSyncQr) {
+      setShowSyncQr(false);
+      return;
+    }
+    const url = buildProgressSyncUrl(profile);
+    try {
+      const dataUrl = await QRCode.toDataURL(url, {
+        width: 240,
+        margin: 2,
+        errorCorrectionLevel: 'L'
+      });
+      setSyncQrDataUrl(dataUrl);
+      setShowSyncQr(true);
+    } catch {
+      setStatusBanner('Could not generate progress QR code. Try Copy Progress Sync Code instead.');
+    }
+  }
+
+  function handleImportSyncCode(e) {
+    if (e) e.preventDefault();
+    const res = decodeProgressToken(syncInput, profile);
+    if (!res.ok) {
+      setSyncMessage(`❌ ${res.error}`);
+      return;
+    }
+    commitProfile(res.profile);
+    setSyncInput('');
+    setSyncMessage(`✅ Synced ${res.syncedCount} skills & ${res.profile.totalStars} ⭐ stars!`);
+    setStatusBanner('Progress synced onto this device!');
+  }
 
   async function handleToggleQrPanel() {
     if (showQrPanel) {
@@ -256,6 +323,9 @@ export default function App() {
       return;
     }
 
+    const prevTier = profile.skills[activeSkillId]?.tier || 1;
+    const prevDaily = computeDailyProgress(profile);
+    const prevCompanions = getUnlockedCompanions(profile).length;
     const next = recordAttempt(
       profile,
       {
@@ -272,6 +342,26 @@ export default function App() {
       explanation: currentItem.explanation,
       expectedAnswer: currentItem.answer
     });
+
+    const isMuted = Boolean((profile.learnerModel || {}).soundMuted);
+    if (graded.isCorrect) {
+      const nextTier = next.skills[activeSkillId]?.tier || 1;
+      const nextDaily = computeDailyProgress(next);
+      const nextCompanions = getUnlockedCompanions(next);
+      if (nextTier > prevTier) {
+        playLevelUpSound(isMuted);
+        triggerCelebration(`🎉 Level Up! ${TIER_LABELS[nextTier]}`, `You leveled up in ${SKILL_MAP[activeSkillId]?.title || 'this skill'}!`);
+      } else if (nextCompanions.length > prevCompanions) {
+        const newest = nextCompanions[nextCompanions.length - 1];
+        playLevelUpSound(isMuted);
+        triggerCelebration(`${newest.emoji} New Space Buddy Unlocked!`, `${newest.name} joined your learning crew!`);
+      } else if (!prevDaily.goalMet && nextDaily.goalMet) {
+        playLevelUpSound(isMuted);
+        triggerCelebration('🌟 Daily Mini-Mission Complete!', 'You finished 5 quests today — awesome work!');
+      } else {
+        playCorrectSound(isMuted);
+      }
+    }
   }
 
   const learnerModel = profile.learnerModel || createInitialLearnerModel();
@@ -482,6 +572,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      <CelebrationOverlay celebration={celebration} />
       <header className="topbar">
         <div className="brand">
           <span className="brand-badge">★</span>
@@ -490,8 +581,19 @@ export default function App() {
             <p className="subtitle">Adaptive Practice · Math · Science · English · German · Coding</p>
           </div>
         </div>
-        <div className="stars-pill" aria-label="Total stars earned">
-          <span>⭐ {profile.totalStars} Stars</span>
+        <div className="topbar-right">
+          <button
+            type="button"
+            className="btn ghost icon-toggle"
+            aria-label={learnerModel.soundMuted ? 'Unmute sound effects' : 'Mute sound effects'}
+            title={learnerModel.soundMuted ? 'Sound off (click to unmute)' : 'Sound on (click to mute)'}
+            onClick={() => updateLearnerModel({ ...learnerModel, soundMuted: !learnerModel.soundMuted })}
+          >
+            {learnerModel.soundMuted ? '🔇' : '🔊'}
+          </button>
+          <div className="stars-pill" aria-label="Total stars earned">
+            <span>⭐ {profile.totalStars} Stars</span>
+          </div>
         </div>
       </header>
 
@@ -531,6 +633,11 @@ export default function App() {
                 <button className="btn primary" onClick={startDiagnostic}>Start 10-Question Skill Check</button>
               </div>
             )}
+
+            <SpaceCompanionCard
+              profile={profile}
+              onSelectCompanion={(companionId) => updateLearnerModel({ ...learnerModel, activeCompanionId: companionId })}
+            />
 
             <div className="card">
               <div className="section-head">
@@ -652,7 +759,23 @@ export default function App() {
               </div>
             </div>
 
-            <pre className="question-prompt">{currentItem.prompt}</pre>
+            <div className="prompt-wrap">
+              <pre className="question-prompt">{currentItem.prompt}</pre>
+              {isSpeechSupported() && (activeSubjectMeta?.id === 'german' || activeSubjectMeta?.id === 'english') && (
+                <button
+                  type="button"
+                  className="btn ghost small listen-btn"
+                  onClick={() => speakText(currentItem.prompt, activeSubjectMeta?.id === 'german' ? 'de-DE' : 'en-US')}
+                >
+                  🔊 Listen ({activeSubjectMeta?.id === 'german' ? 'Deutsch' : 'English'})
+                </button>
+              )}
+            </div>
+
+            {activeSkillId === 'math.fractions' && <FractionVisual prompt={currentItem.prompt} />}
+            {(activeSubjectMeta?.id === 'math' || activeSubjectMeta?.id === 'coding') && (
+              <Scratchpad resetKey={currentItem.id} />
+            )}
 
             {currentItem.isRubricOnly ? (
               <div className="stack">
@@ -953,6 +1076,9 @@ export default function App() {
                   Import Backup (.json)
                   <input type="file" accept=".json,application/json" onChange={handleImportFile} hidden />
                 </label>
+                <button type="button" className="btn secondary" onClick={handleToggleSyncQr}>
+                  {showSyncQr ? 'Hide Sync QR' : '📱 Sync Progress to iPhone (QR)'}
+                </button>
                 <button
                   className="btn ghost"
                   onClick={() => {
@@ -966,6 +1092,54 @@ export default function App() {
                   Reset Progress
                 </button>
               </div>
+              {showSyncQr && syncQrDataUrl && (
+                <div className="ai-box" style={{ marginTop: 12 }}>
+                  <strong>📱 Scan with iPhone to Sync Stars &amp; Mastery:</strong>
+                  <p className="muted small" style={{ margin: '6px 0 10px' }}>
+                    Merges her stars, tiers, and mastery onto another device (never includes API keys).
+                  </p>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'center' }}>
+                    <img
+                      src={syncQrDataUrl}
+                      alt="Progress sync QR code"
+                      width={200}
+                      height={200}
+                      style={{ borderRadius: 12, border: '1px solid var(--border)', background: '#fff' }}
+                    />
+                    <div className="stack" style={{ flex: '1 1 200px' }}>
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(`sync:${encodeProgressToken(profile)}`);
+                            setStatusBanner('Copied Progress Sync Code! Paste it on the other device below.');
+                          } catch {
+                            setStatusBanner('Could not access clipboard.');
+                          }
+                        }}
+                      >
+                        📋 Copy Progress Sync Code
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+              <form onSubmit={handleImportSyncCode} style={{ marginTop: 12 }}>
+                <div className="action-row">
+                  <input
+                    type="text"
+                    value={syncInput}
+                    onChange={(e) => setSyncInput(e.target.value)}
+                    placeholder="Paste sync:... code from another device"
+                    style={{ flex: '1 1 220px' }}
+                  />
+                  <button type="submit" className="btn secondary" disabled={!syncInput.trim()}>
+                    Sync Progress
+                  </button>
+                </div>
+                {syncMessage && <p className="small" style={{ marginTop: 6 }}>{syncMessage}</p>}
+              </form>
               {importError && <p className="error-text">{importError}</p>}
               {importPreview?.ok && (
                 <div className="warn-box">

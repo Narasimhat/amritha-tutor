@@ -26,7 +26,8 @@ export function parseRational(raw) {
   let s = String(raw).normalize('NFKC').trim();
   if (!s || s.length > 64) return null;
 
-  // Strip optional trailing units only if none expected — keep strict numeric syntax
+  // Strip optional leading "x =" / "=" (e.g. "x = 7" -> "7") and unicode minus
+  s = s.replace(/^[a-z]\s*=\s*/i, '').replace(/^=\s*/, '');
   s = s.replace(/\u2212/g, '-'); // unicode minus -> ASCII hyphen
   s = s.replace(/\s+/g, ' ');
 

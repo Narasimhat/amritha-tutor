@@ -384,3 +384,295 @@ button, a, input, select, textarea {
     align-items: stretch;
   }
 }
+
+/* Topbar right cluster */
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.icon-toggle {
+  padding: 8px 11px;
+  font-size: 1.05rem;
+}
+
+/* Space Companion, Daily Mission, Star Map & Badges */
+.companion-card {
+  background: linear-gradient(135deg, #f8fafc 0%, #eef2ff 55%, #ecfeff 100%);
+  border-color: #c7d2fe;
+}
+
+.companion-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.companion-hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.companion-avatar {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #4f46e5, #0ea5e9);
+  display: grid;
+  place-items: center;
+  font-size: 2rem;
+  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.25);
+  flex-shrink: 0;
+}
+
+.streak-pill {
+  background: #ffedd5;
+  color: #9a3412;
+}
+
+.daily-mission-box {
+  min-width: 220px;
+  flex: 1 1 220px;
+  max-width: 320px;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+.companion-picker {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.companion-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border);
+  background: #fff;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.companion-chip.active {
+  border-color: #4f46e5;
+  background: #eef2ff;
+  color: #3730a3;
+}
+
+.companion-chip.locked {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.star-map-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.planet-stop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 6px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.55);
+  border: 1px dashed #cbd5e1;
+  opacity: 0.55;
+  text-align: center;
+}
+
+.planet-stop.reached {
+  opacity: 1;
+  border-style: solid;
+  border-color: #818cf8;
+  background: #ffffff;
+  font-weight: 600;
+}
+
+.planet-emoji { font-size: 1.35rem; }
+
+.badges-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.badge-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.badge-chip.earned {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fcd34d;
+}
+
+.badge-chip.locked {
+  background: #f1f5f9;
+  color: #94a3b8;
+  border: 1px solid #e2e8f0;
+}
+
+/* Listen button */
+.prompt-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.listen-btn {
+  align-self: flex-start;
+  padding: 6px 12px;
+}
+
+/* Visual Fraction Bars */
+.fraction-visual-box {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+
+.fraction-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fraction-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.fraction-label {
+  font-weight: 700;
+  min-width: 38px;
+  font-size: 0.95rem;
+}
+
+.fraction-svg {
+  height: 26px;
+  max-width: 100%;
+  width: auto;
+}
+
+/* Collapsible Doodle Scratchpad */
+.scratchpad-wrap {
+  margin-bottom: 12px;
+}
+
+.scratchpad-box {
+  margin-top: 8px;
+  border: 1.5px solid #c7d2fe;
+  border-radius: 12px;
+  padding: 10px;
+  background: #ffffff;
+}
+
+.scratchpad-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.swatch-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.swatch-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  cursor: pointer;
+}
+
+.swatch-btn.active {
+  border-color: #1e293b;
+  transform: scale(1.12);
+}
+
+.scratchpad-canvas {
+  width: 100%;
+  height: 180px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  touch-action: none;
+  cursor: crosshair;
+  display: block;
+}
+
+/* Celebration Confetti Overlay */
+.celebration-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 999;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: max(28px, env(safe-area-inset-top));
+}
+
+.confetti-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.confetti-piece {
+  position: absolute;
+  top: -14px;
+  width: 10px;
+  height: 16px;
+  border-radius: 3px;
+  animation: confettiFall 2.2s ease-out forwards;
+}
+
+@keyframes confettiFall {
+  0% { transform: translateY(0) rotate(0deg); opacity: 1; }
+  100% { transform: translateY(85vh) rotate(540deg); opacity: 0; }
+}
+
+.celebration-toast {
+  position: relative;
+  background: linear-gradient(135deg, #4f46e5, #0ea5e9);
+  color: #ffffff;
+  padding: 14px 20px;
+  border-radius: 14px;
+  box-shadow: 0 10px 28px rgba(79, 70, 229, 0.35);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  text-align: center;
+}

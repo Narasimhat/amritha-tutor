@@ -83,7 +83,9 @@ export function sanitizeLearnerModel(raw, validSkillIds) {
     interests: interests.length ? interests : base.interests,
     styleStats,
     misconceptions,
-    customItems
+    customItems,
+    activeCompanionId: typeof raw.activeCompanionId === 'string' ? raw.activeCompanionId.slice(0, 32) : '',
+    soundMuted: Boolean(raw.soundMuted)
   };
 }
 
