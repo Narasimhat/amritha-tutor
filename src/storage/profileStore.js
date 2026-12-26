@@ -4,6 +4,7 @@ import {
   createInitialProfile,
   createInitialSkillState
 } from '../engine/adaptiveEngine.js';
+import { createInitialLearnerModel, sanitizeLearnerModel } from '../engine/learnerModel.js';
 
 export const PROFILE_KEY = 'amritha.profile.v1';
 export const AI_SETTINGS_KEY = 'amritha.ai.v1';
@@ -75,7 +76,8 @@ export function sanitizeProfile(raw, validSkillIds) {
     diagnosticCompleted: Boolean(raw.diagnosticCompleted),
     skills,
     recentAttempts,
-    totalStars: Math.max(0, Math.min(1000000, Math.floor(Number(raw.totalStars) || 0)))
+    totalStars: Math.max(0, Math.min(1000000, Math.floor(Number(raw.totalStars) || 0))),
+    learnerModel: sanitizeLearnerModel(raw.learnerModel, validSkillIds)
   };
 }
 
@@ -164,7 +166,8 @@ export function buildExportBackup(profile, nowDate = new Date()) {
       diagnosticCompleted: Boolean(profile.diagnosticCompleted),
       skills: profile.skills || {},
       recentAttempts: profile.recentAttempts || [],
-      totalStars: profile.totalStars || 0
+      totalStars: profile.totalStars || 0,
+      learnerModel: profile.learnerModel || createInitialLearnerModel()
     }
   };
   return { filename, json: JSON.stringify(payload, null, 2) };
@@ -224,19 +227,29 @@ export function snapshotCurrentProfile({ storage, nowMs = Date.now() } = {}) {
 }
 
 export function loadAiSettings({ storage } = {}) {
-  const defaults = { enabled: false, consentAccepted: false, provider: 'openai', apiKey: '', model: '' };
+  const defaults = {
+    enabled: false,
+    consentAccepted: false,
+    provider: 'ollama',
+    apiKey: '',
+    model: '',
+    ollamaUrl: 'http://127.0.0.1:11434'
+  };
   const store = getStorage(storage);
   if (!store) return defaults;
   try {
     const raw = store.getItem(AI_SETTINGS_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw);
+    const provider = ['ollama', 'openai', 'anthropic', 'gemini'].includes(parsed.provider) ? parsed.provider : 'ollama';
+    const isOllama = provider === 'ollama';
     return {
-      enabled: Boolean(parsed.enabled && parsed.consentAccepted),
+      enabled: Boolean(parsed.enabled && (isOllama || parsed.consentAccepted)),
       consentAccepted: Boolean(parsed.consentAccepted),
-      provider: ['openai', 'anthropic', 'gemini'].includes(parsed.provider) ? parsed.provider : 'openai',
+      provider,
       apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey.trim() : '',
-      model: typeof parsed.model === 'string' ? parsed.model.trim() : ''
+      model: typeof parsed.model === 'string' ? parsed.model.trim() : '',
+      ollamaUrl: typeof parsed.ollamaUrl === 'string' && parsed.ollamaUrl.trim() ? parsed.ollamaUrl.trim() : defaults.ollamaUrl
     };
   } catch {
     return defaults;

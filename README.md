@@ -14,7 +14,12 @@ An **offline-first, adaptive local web tutoring app** built for an 11-year-old l
 2. **Adaptive Skill Mastery & Spaced Repetition:** Tracks mastery (`0–100%`), streaks, and review dates per skill. Three unassisted correct answers level a skill up; two consecutive misses gently step it down with worked explanations.
 3. **2-Step Socratic Hint Ladder:** Every question includes two progressive hints and a clear worked explanation so mistakes turn into learning moments.
 4. **Parent Dashboard & Portable Backups:** Track mastery across all 20 skills and export/import progress as `amritha-progress-YYYY-MM-DD.backup.json` when moving between computers.
-5. **100% Offline + Optional BYOK AI Coach:** Works completely offline with no accounts or API keys. Parents can optionally enable a Socratic AI Coach (OpenAI, Anthropic, or Gemini) using their own key stored only in browser `localStorage`.
+5. **Interactive 4-Agent Learning Studio (v2 — Offline, Free Local Ollama, OR Cloud BYOK):**
+   - **🧭 Concept Guide (`✨ Tutor Chat`):** Explains any skill in her preferred style (`Visual & Diagrams`, `Stories & Analogies`, `Guided Steps`, or `Puzzles`) and automatically learns which style clicks best for her.
+   - **💡 Socratic Misconception Coach:** Diagnoses *why* she missed a question, logs recurring misconceptions locally, and lets her tap **"Try another teaching style"**.
+   - **🎯 Dynamic Curriculum Builder (`✨ Custom AI Quest`):** Generates fresh, schema-validated practice questions woven around her interests and misconceptions.
+   - **📊 Weekly Mentor (Parent View):** Summarizes strengths, best teaching style, and next week's focus areas.
+   - **Powered by:** **100% Free Local Ollama** (`ollama serve` + `ollama pull llama3.2` on `http://127.0.0.1:11434`) **OR** optional Cloud BYOK (OpenAI / Anthropic / Gemini key stored only in browser `localStorage`) — with full offline fallback when no LLM is connected.
 
 ## Installing on Amritha's Computer (3 Minutes)
 

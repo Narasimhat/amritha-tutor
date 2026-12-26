@@ -15,6 +15,13 @@ import {
   recommendNextSkills,
   recordAttempt
 } from './engine/adaptiveEngine.js';
+import {
+  TEACHING_STYLES,
+  createInitialLearnerModel,
+  getAlternativeStyle,
+  recordMisconception,
+  recordStyleFeedback
+} from './engine/learnerModel.js';
 import { checkAnswer } from './engine/normalize.js';
 import {
   buildExportBackup,
@@ -26,7 +33,14 @@ import {
   saveProfile,
   snapshotCurrentProfile
 } from './storage/profileStore.js';
-import { askAiCoach } from './services/aiTutor.js';
+import {
+  OLLAMA_DEFAULT_MODEL,
+  OLLAMA_DEFAULT_URL,
+  runConceptGuide,
+  runCurriculumBuilder,
+  runMentorSummary,
+  runSocraticCoach
+} from './services/tutorAgents.js';
 
 const TIER_LABELS = { 1: 'Tier 1 · Explorer', 2: 'Tier 2 · Builder', 3: 'Tier 3 · Challenger' };
 
@@ -47,6 +61,20 @@ export default function App() {
   const [rubricChecks, setRubricChecks] = useState({});
   const [aiReply, setAiReply] = useState(null);
   const [aiLoading, setAiLoading] = useState(false);
+  const [activeCoachStyle, setActiveCoachStyle] = useState(null);
+  const [builderLoading, setBuilderLoading] = useState(false);
+
+  // Interactive Concept Guide (Agent 1) state
+  const [guideSkillId, setGuideSkillId] = useState('math.fractions');
+  const [guideStyleId, setGuideStyleId] = useState(null);
+  const [guideMessages, setGuideMessages] = useState([]);
+  const [guideInput, setGuideInput] = useState('');
+  const [guideLoading, setGuideLoading] = useState(false);
+
+  // Parent Mentor Brief (Agent 4) state
+  const [mentorBrief, setMentorBrief] = useState(null);
+  const [mentorLoading, setMentorLoading] = useState(false);
+  const [interestsDraft, setInterestsDraft] = useState('');
 
   // Diagnostic state
   const diagnosticItems = useMemo(() => getDiagnosticItems(), []);
@@ -131,20 +159,110 @@ export default function App() {
     });
   }
 
-  async function requestAiHint() {
-    if (!currentItem || !aiSettings.enabled || !aiSettings.apiKey) return;
+  const learnerModel = profile.learnerModel || createInitialLearnerModel();
+  const effectiveStyle = guideStyleId || learnerModel.preferredStyle || 'visual';
+
+  function updateLearnerModel(nextModel) {
+    commitProfile({ ...profile, learnerModel: nextModel });
+  }
+
+  async function requestAiHint(overrideStyle = null) {
+    if (!currentItem) return;
+    const styleToUse = overrideStyle || activeCoachStyle || learnerModel.preferredStyle || 'visual';
+    setActiveCoachStyle(styleToUse);
     setAiLoading(true);
     setAiReply(null);
-    const res = await askAiCoach({
-      provider: aiSettings.provider,
-      apiKey: aiSettings.apiKey,
-      model: aiSettings.model,
-      skillTitle: SKILL_MAP[activeSkillId]?.title || activeSkillId,
+    const res = await runSocraticCoach({
+      aiConfig: aiSettings,
+      skillId: activeSkillId,
       questionPrompt: currentItem.prompt,
-      learnerAnswer: userInput
+      learnerAnswer: userInput,
+      expectedAnswer: currentItem.answer,
+      styleId: styleToUse,
+      interests: learnerModel.interests
     });
     setAiLoading(false);
-    setAiReply(res.ok ? res.text : res.message);
+    setAiReply({ text: res.coaching, styleUsed: res.styleUsed, source: res.source });
+    if (res.misconceptionTag && res.misconceptionNote) {
+      updateLearnerModel(
+        recordMisconception(
+          learnerModel,
+          { skillId: activeSkillId, tag: res.misconceptionTag, note: res.misconceptionNote },
+          new Date().toISOString()
+        )
+      );
+    }
+  }
+
+  async function handleGenerateCustomQuest() {
+    setBuilderLoading(true);
+    const skState = profile.skills[activeSkillId];
+    const res = await runCurriculumBuilder({
+      aiConfig: aiSettings,
+      skillId: activeSkillId,
+      tier: skState.tier,
+      styleId: learnerModel.preferredStyle,
+      interests: learnerModel.interests,
+      misconceptions: learnerModel.misconceptions,
+      validSkillIds: ALL_SKILL_IDS
+    });
+    setBuilderLoading(false);
+    if (!res.ok) {
+      setStatusBanner(res.error);
+      return;
+    }
+    const nextModel = {
+      ...learnerModel,
+      customItems: [res.item, ...(learnerModel.customItems || [])].slice(0, 40)
+    };
+    updateLearnerModel(nextModel);
+    setCurrentItem(res.item);
+    setUserInput('');
+    setHintsShown(0);
+    setAttemptResult(null);
+    setAiReply(null);
+    setStatusBanner(`✨ Created a personalized ${res.source} quest tailored to her interests & focus areas!`);
+  }
+
+  async function handleGuideSend(e, overrideStyle = null, customPrompt = '') {
+    if (e) e.preventDefault();
+    const styleToUse = overrideStyle || effectiveStyle;
+    setGuideStyleId(styleToUse);
+    const msg = (customPrompt || guideInput).trim();
+    const nextHistory = msg ? [...guideMessages, { role: 'user', content: msg }] : guideMessages;
+    setGuideMessages(nextHistory);
+    setGuideInput('');
+    setGuideLoading(true);
+    const res = await runConceptGuide({
+      aiConfig: aiSettings,
+      skillId: guideSkillId,
+      tier: profile.skills[guideSkillId]?.tier || 1,
+      styleId: styleToUse,
+      interests: learnerModel.interests,
+      chatHistory: guideMessages,
+      userQuestion: msg
+    });
+    setGuideLoading(false);
+    setGuideMessages([...nextHistory, { role: 'assistant', content: res.text, styleUsed: res.styleUsed, source: res.source }]);
+  }
+
+  function handleRateStyle(styleId, wasHelpful) {
+    const next = recordStyleFeedback(learnerModel, styleId, wasHelpful);
+    updateLearnerModel(next);
+    if (!wasHelpful) {
+      const alt = getAlternativeStyle(styleId);
+      setStatusBanner(`Got it! Switching to "${TEACHING_STYLES.find((s) => s.id === alt)?.label}" next.`);
+      return alt;
+    }
+    setStatusBanner(`Awesome! Noted that "${TEACHING_STYLES.find((s) => s.id === styleId)?.label}" works well for you.`);
+    return styleId;
+  }
+
+  async function handleRunMentorBrief() {
+    setMentorLoading(true);
+    const res = await runMentorSummary({ aiConfig: aiSettings, profile, learnerModel });
+    setMentorLoading(false);
+    setMentorBrief(res);
   }
 
   function startDiagnostic() {
@@ -221,7 +339,8 @@ export default function App() {
 
   function updateAiConfig(patch) {
     const next = { ...aiSettings, ...patch };
-    if (!next.consentAccepted) {
+    const isOllama = next.provider === 'ollama';
+    if (!isOllama && !next.consentAccepted) {
       next.enabled = false;
       next.apiKey = '';
       forgetAiKey();
@@ -254,10 +373,11 @@ export default function App() {
 
       <nav className="nav-tabs" aria-label="Main navigation">
         <button className={tab === 'home' ? 'active' : ''} onClick={() => setTab('home')}>🏠 Today&apos;s Quest</button>
+        <button className={tab === 'tutor' ? 'active' : ''} onClick={() => setTab('tutor')}>✨ Tutor Chat</button>
         <button className={tab === 'diagnostic' ? 'active' : ''} onClick={startDiagnostic}>🧭 Skill Check</button>
         <button className={tab === 'practice' ? 'active' : ''} onClick={() => currentItem ? setTab('practice') : startPractice(recommendedSkills[0]?.skillId || 'math.fractions')}>🎯 Practice</button>
         <button className={tab === 'skills' ? 'active' : ''} onClick={() => setTab('skills')}>🗺️ Skill Map</button>
-        <button className={tab === 'parent' ? 'active' : ''} onClick={() => setTab('parent')}>⚙️ Parent &amp; Settings</button>
+        <button className={tab === 'parent' ? 'active' : ''} onClick={() => { setInterestsDraft((learnerModel.interests || []).join(', ')); setTab('parent'); }}>⚙️ Parent &amp; Settings</button>
       </nav>
 
       {corruptNotice && (
@@ -479,11 +599,12 @@ export default function App() {
                       💡 Show Hint {hintsShown + 1} of {currentItem.hints.length}
                     </button>
                   )}
-                  {aiSettings.enabled && aiSettings.apiKey && (
-                    <button type="button" className="btn ghost" disabled={aiLoading} onClick={requestAiHint}>
-                      {aiLoading ? 'Asking AI Coach...' : '🤖 Ask AI Coach (Socratic Hint)'}
-                    </button>
-                  )}
+                  <button type="button" className="btn ghost" disabled={aiLoading} onClick={() => requestAiHint()}>
+                    {aiLoading ? 'Coach is thinking...' : '🤖 Socratic Coach'}
+                  </button>
+                  <button type="button" className="btn ghost" disabled={builderLoading} onClick={handleGenerateCustomQuest}>
+                    {builderLoading ? 'Building quest...' : '✨ Custom AI Quest'}
+                  </button>
                 </div>
               </form>
             )}
@@ -500,7 +621,23 @@ export default function App() {
 
             {aiReply && (
               <div className="ai-box">
-                <strong>🤖 AI Coach:</strong> {aiReply}
+                <strong>🤖 Socratic Coach ({aiReply.source} · {TEACHING_STYLES.find((s) => s.id === aiReply.styleUsed)?.label}):</strong>
+                <p style={{ margin: '6px 0' }}>{aiReply.text}</p>
+                <div className="action-row">
+                  <button type="button" className="btn secondary" onClick={() => handleRateStyle(aiReply.styleUsed, true)}>
+                    👍 That clicked!
+                  </button>
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    onClick={() => {
+                      const alt = handleRateStyle(aiReply.styleUsed, false);
+                      requestAiHint(alt);
+                    }}
+                  >
+                    🔄 Try another teaching style
+                  </button>
+                </div>
               </div>
             )}
 
@@ -521,6 +658,104 @@ export default function App() {
                 )}
               </div>
             )}
+          </section>
+        )}
+
+        {tab === 'tutor' && (
+          <section className="card stack">
+            <div className="section-head">
+              <div>
+                <h2>✨ Interactive Concept Guide (Adapts to How You Learn)</h2>
+                <p className="muted small">
+                  Pick any topic and chat! Tell the tutor whether an explanation clicked — it automatically adapts its teaching method to you.
+                </p>
+              </div>
+              <span className="pill">
+                Best style: {TEACHING_STYLES.find((s) => s.id === learnerModel.preferredStyle)?.icon}{' '}
+                {TEACHING_STYLES.find((s) => s.id === learnerModel.preferredStyle)?.label}
+              </span>
+            </div>
+
+            <div className="grid-2">
+              <label>
+                Topic to Explore
+                <select
+                  value={guideSkillId}
+                  onChange={(e) => {
+                    setGuideSkillId(e.target.value);
+                    setGuideMessages([]);
+                  }}
+                >
+                  {ALL_SKILLS.map((sk) => (
+                    <option key={sk.id} value={sk.id}>
+                      {SUBJECTS.find((s) => s.id === sk.subjectId)?.title} — {sk.title} (Tier {profile.skills[sk.id]?.tier})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Teaching Method
+                <select value={effectiveStyle} onChange={(e) => setGuideStyleId(e.target.value)}>
+                  {TEACHING_STYLES.map((st) => (
+                    <option key={st.id} value={st.id}>
+                      {st.icon} {st.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="action-row">
+              <button type="button" className="btn primary" disabled={guideLoading} onClick={() => handleGuideSend(null, effectiveStyle, `Teach me ${SKILL_MAP[guideSkillId]?.title} in the ${effectiveStyle} style!`)}>
+                {guideLoading ? 'Preparing lesson...' : '🧭 Start Interactive Lesson'}
+              </button>
+              <button type="button" className="btn secondary" onClick={() => startPractice(guideSkillId)}>
+                🎯 Practice This Skill
+              </button>
+            </div>
+
+            <div className="chat-thread">
+              {guideMessages.length === 0 && (
+                <p className="muted">Tap &ldquo;Start Interactive Lesson&rdquo; or ask any question below!</p>
+              )}
+              {guideMessages.map((m, idx) => (
+                <div key={idx} className={`chat-bubble ${m.role}`}>
+                  <div className="small muted">
+                    {m.role === 'user' ? displayName : `Concept Guide (${m.source || 'offline'})`}
+                  </div>
+                  <pre className="chat-text">{m.content}</pre>
+                  {m.role === 'assistant' && m.styleUsed && (
+                    <div className="action-row">
+                      <button type="button" className="btn secondary" onClick={() => handleRateStyle(m.styleUsed, true)}>
+                        👍 That clicked!
+                      </button>
+                      <button
+                        type="button"
+                        className="btn ghost"
+                        onClick={() => {
+                          const alt = handleRateStyle(m.styleUsed, false);
+                          handleGuideSend(null, alt, 'Can you explain that again using a different style?');
+                        }}
+                      >
+                        🔄 Explain a different way
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <form onSubmit={(e) => handleGuideSend(e)} className="action-row">
+              <input
+                type="text"
+                value={guideInput}
+                onChange={(e) => setGuideInput(e.target.value)}
+                placeholder="Ask a follow-up question or try answering the check-in..."
+              />
+              <button type="submit" className="btn primary" disabled={!guideInput.trim() || guideLoading}>
+                Send
+              </button>
+            </form>
           </section>
         )}
 
@@ -621,39 +856,130 @@ export default function App() {
             </div>
 
             <div className="card">
-              <h2>🤖 Optional BYOK AI Coach (Off by Default)</h2>
+              <h2>🧠 Adaptive Learning Profile &amp; Weekly Mentor</h2>
               <p className="muted small">
-                The app works 100% offline without any API key. If enabled, your key stays strictly in this browser&apos;s
-                localStorage (never included in backups) and only sends the current question, attempt, and skill title—never
-                the learner&apos;s name or history.
+                The agents learn which teaching style helps her most and log recurring misconceptions locally so future lessons adapt automatically.
               </p>
-              <label className="checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={aiSettings.consentAccepted}
-                  onChange={(e) => updateAiConfig({ consentAccepted: e.target.checked, enabled: e.target.checked })}
-                />
-                Parent consent: I understand questions will be sent directly from this browser to my chosen AI provider.
-              </label>
-
-              {aiSettings.consentAccepted && (
+              <div className="grid-2">
+                <div>
+                  <strong>Teaching Style Effectiveness:</strong>
+                  <ul>
+                    {TEACHING_STYLES.map((st) => {
+                      const stat = learnerModel.styleStats?.[st.id] || { helpful: 0, total: 0 };
+                      return (
+                        <li key={st.id}>
+                          {st.icon} <strong>{st.label}</strong>: {stat.helpful}/{stat.total} helpful
+                          {learnerModel.preferredStyle === st.id ? ' (Active Default)' : ''}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <label className="checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={learnerModel.autoAdaptStyle !== false}
+                      onChange={(e) => updateLearnerModel({ ...learnerModel, autoAdaptStyle: e.target.checked })}
+                    />
+                    Auto-adapt teaching style based on what clicks
+                  </label>
+                </div>
                 <div className="stack">
-                  <div className="grid-3">
+                  <label>
+                    Favorite Interests (comma-separated, used in analogies &amp; custom quests):
+                    <input
+                      type="text"
+                      value={interestsDraft}
+                      onChange={(e) => setInterestsDraft(e.target.value)}
+                      placeholder="space, animals, books, drawing"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    onClick={() => {
+                      const list = interestsDraft
+                        .split(',')
+                        .map((s) => s.trim().toLowerCase())
+                        .filter(Boolean)
+                        .slice(0, 8);
+                      updateLearnerModel({ ...learnerModel, interests: list.length ? list : ['space', 'animals'] });
+                      setStatusBanner('Saved favorite interests for personalized analogies!');
+                    }}
+                  >
+                    Save Interests
+                  </button>
+                  <button type="button" className="btn primary" disabled={mentorLoading} onClick={handleRunMentorBrief}>
+                    {mentorLoading ? 'Generating Weekly Brief...' : '📊 Generate Weekly Mentor Brief'}
+                  </button>
+                </div>
+              </div>
+              {mentorBrief && (
+                <div className="ai-box">
+                  <strong>📊 Weekly Mentor ({mentorBrief.source}):</strong>
+                  <pre className="chat-text">{mentorBrief.text}</pre>
+                </div>
+              )}
+              {(learnerModel.misconceptions || []).length > 0 && (
+                <div style={{ marginTop: 12 }}>
+                  <strong>Tracked Misconceptions ({learnerModel.misconceptions.length}):</strong>
+                  <ul>
+                    {learnerModel.misconceptions.slice(0, 6).map((m) => (
+                      <li key={m.id}>
+                        <strong>{SKILL_MAP[m.skillId]?.title || m.skillId}</strong> ({m.count}×): {m.note}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+
+            <div className="card">
+              <h2>🤖 Live AI Engine (Free Local Ollama OR Cloud BYOK)</h2>
+              <p className="muted small">
+                Works 100% offline with built-in guides &amp; quests. For live conversational tutoring &amp; dynamic question generation,
+                choose <strong>Ollama (Free &amp; 100% Local on this PC)</strong> or paste a Cloud API key (stored only in localStorage, never exported).
+              </p>
+              <div className="grid-3">
+                <label>
+                  AI Provider
+                  <select value={aiSettings.provider} onChange={(e) => updateAiConfig({ provider: e.target.value })}>
+                    <option value="ollama">Ollama (Free Local LLM on this PC)</option>
+                    <option value="openai">OpenAI (Cloud BYOK)</option>
+                    <option value="anthropic">Anthropic Claude (Cloud BYOK)</option>
+                    <option value="gemini">Google Gemini (Cloud BYOK)</option>
+                  </select>
+                </label>
+                {aiSettings.provider === 'ollama' ? (
+                  <>
                     <label>
-                      Provider
-                      <select value={aiSettings.provider} onChange={(e) => updateAiConfig({ provider: e.target.value })}>
-                        <option value="openai">OpenAI</option>
-                        <option value="anthropic">Anthropic (Claude)</option>
-                        <option value="gemini">Google Gemini</option>
-                      </select>
+                      Local Ollama URL (localhost only)
+                      <input
+                        type="text"
+                        value={aiSettings.ollamaUrl || OLLAMA_DEFAULT_URL}
+                        onChange={(e) => updateAiConfig({ ollamaUrl: e.target.value })}
+                        placeholder={OLLAMA_DEFAULT_URL}
+                      />
                     </label>
+                    <label>
+                      Ollama Model
+                      <input
+                        type="text"
+                        value={aiSettings.model}
+                        onChange={(e) => updateAiConfig({ model: e.target.value })}
+                        placeholder={OLLAMA_DEFAULT_MODEL}
+                      />
+                    </label>
+                  </>
+                ) : (
+                  <>
                     <label>
                       API Key (localStorage only)
                       <input
                         type="password"
+                        disabled={!aiSettings.consentAccepted}
                         value={aiSettings.apiKey}
                         onChange={(e) => updateAiConfig({ apiKey: e.target.value })}
-                        placeholder="Paste key..."
+                        placeholder="Accept consent below first..."
                       />
                     </label>
                     <label>
@@ -665,16 +991,37 @@ export default function App() {
                         placeholder="Default fast model"
                       />
                     </label>
-                  </div>
-                </div>
+                  </>
+                )}
+              </div>
+
+              {aiSettings.provider === 'ollama' ? (
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(aiSettings.enabled)}
+                    onChange={(e) => updateAiConfig({ enabled: e.target.checked })}
+                  />
+                  Enable Local Ollama Tutor (requires Ollama running locally on 127.0.0.1:11434)
+                </label>
+              ) : (
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={aiSettings.consentAccepted}
+                    onChange={(e) => updateAiConfig({ consentAccepted: e.target.checked, enabled: e.target.checked })}
+                  />
+                  Parent consent: I understand anonymized questions (never learner name/history) will be sent from this browser to my chosen AI provider.
+                </label>
               )}
+
               {(aiSettings.consentAccepted || aiSettings.apiKey) && (
                 <div className="action-row">
                   <button
                     className="btn ghost"
                     onClick={() => {
                       forgetAiKey();
-                      setAiSettings({ enabled: false, consentAccepted: false, provider: 'openai', apiKey: '', model: '' });
+                      setAiSettings({ enabled: false, consentAccepted: false, provider: 'ollama', apiKey: '', model: '', ollamaUrl: OLLAMA_DEFAULT_URL });
                       setStatusBanner('AI API key forgotten and removed from localStorage.');
                     }}
                   >
