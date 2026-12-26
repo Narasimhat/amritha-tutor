@@ -226,30 +226,71 @@ export function snapshotCurrentProfile({ storage, nowMs = Date.now() } = {}) {
   }
 }
 
-export function loadAiSettings({ storage } = {}) {
-  const defaults = {
-    enabled: false,
+export const DEFAULT_AGENT_ROUTING = {
+  conceptGuide: 'gemini',
+  socraticCoach: 'anthropic',
+  curriculumBuilder: 'openai',
+  mentorSummary: 'grok'
+};
+
+export const CLOUD_PROVIDERS = ['gemini', 'anthropic', 'openai', 'grok'];
+export const ALL_AI_PROVIDERS = ['ollama', ...CLOUD_PROVIDERS];
+
+export function createDefaultAiSettings() {
+  return {
     consentAccepted: false,
-    provider: 'ollama',
-    apiKey: '',
-    model: '',
-    ollamaUrl: 'http://127.0.0.1:11434'
+    ollamaEnabled: false,
+    ollamaUrl: 'http://127.0.0.1:11434',
+    keys: { gemini: '', anthropic: '', openai: '', grok: '' },
+    models: { gemini: '', anthropic: '', openai: '', grok: '', ollama: '' },
+    routing: { ...DEFAULT_AGENT_ROUTING }
   };
+}
+
+export function loadAiSettings({ storage } = {}) {
+  const defaults = createDefaultAiSettings();
   const store = getStorage(storage);
   if (!store) return defaults;
   try {
     const raw = store.getItem(AI_SETTINGS_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw);
-    const provider = ['ollama', 'openai', 'anthropic', 'gemini'].includes(parsed.provider) ? parsed.provider : 'ollama';
-    const isOllama = provider === 'ollama';
+
+    // Backward compatibility with v2 single-key format
+    const keys = { ...defaults.keys };
+    if (parsed.keys && typeof parsed.keys === 'object') {
+      for (const p of CLOUD_PROVIDERS) {
+        if (typeof parsed.keys[p] === 'string') keys[p] = parsed.keys[p].trim();
+      }
+    } else if (typeof parsed.apiKey === 'string' && CLOUD_PROVIDERS.includes(parsed.provider)) {
+      keys[parsed.provider] = parsed.apiKey.trim();
+    }
+
+    const models = { ...defaults.models };
+    if (parsed.models && typeof parsed.models === 'object') {
+      for (const p of ALL_AI_PROVIDERS) {
+        if (typeof parsed.models[p] === 'string') models[p] = parsed.models[p].trim();
+      }
+    } else if (typeof parsed.model === 'string' && ALL_AI_PROVIDERS.includes(parsed.provider)) {
+      models[parsed.provider] = parsed.model.trim();
+    }
+
+    const routing = { ...defaults.routing };
+    if (parsed.routing && typeof parsed.routing === 'object') {
+      for (const role of Object.keys(DEFAULT_AGENT_ROUTING)) {
+        if (ALL_AI_PROVIDERS.includes(parsed.routing[role])) {
+          routing[role] = parsed.routing[role];
+        }
+      }
+    }
+
     return {
-      enabled: Boolean(parsed.enabled && (isOllama || parsed.consentAccepted)),
       consentAccepted: Boolean(parsed.consentAccepted),
-      provider,
-      apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey.trim() : '',
-      model: typeof parsed.model === 'string' ? parsed.model.trim() : '',
-      ollamaUrl: typeof parsed.ollamaUrl === 'string' && parsed.ollamaUrl.trim() ? parsed.ollamaUrl.trim() : defaults.ollamaUrl
+      ollamaEnabled: Boolean(parsed.ollamaEnabled || (parsed.provider === 'ollama' && parsed.enabled)),
+      ollamaUrl: typeof parsed.ollamaUrl === 'string' && parsed.ollamaUrl.trim() ? parsed.ollamaUrl.trim() : defaults.ollamaUrl,
+      keys,
+      models,
+      routing
     };
   } catch {
     return defaults;

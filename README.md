@@ -15,11 +15,11 @@ An **offline-first, adaptive local web tutoring app** built for an 11-year-old l
 3. **2-Step Socratic Hint Ladder:** Every question includes two progressive hints and a clear worked explanation so mistakes turn into learning moments.
 4. **Parent Dashboard & Portable Backups:** Track mastery across all 20 skills and export/import progress as `amritha-progress-YYYY-MM-DD.backup.json` when moving between computers.
 5. **Interactive 4-Agent Learning Studio (v2 — Offline, Free Local Ollama, OR Cloud BYOK):**
-   - **🧭 Concept Guide (`✨ Tutor Chat`):** Explains any skill in her preferred style (`Visual & Diagrams`, `Stories & Analogies`, `Guided Steps`, or `Puzzles`) and automatically learns which style clicks best for her.
-   - **💡 Socratic Misconception Coach:** Diagnoses *why* she missed a question, logs recurring misconceptions locally, and lets her tap **"Try another teaching style"**.
-   - **🎯 Dynamic Curriculum Builder (`✨ Custom AI Quest`):** Generates fresh, schema-validated practice questions woven around her interests and misconceptions.
-   - **📊 Weekly Mentor (Parent View):** Summarizes strengths, best teaching style, and next week's focus areas.
-   - **Powered by:** **100% Free Local Ollama** (`ollama serve` + `ollama pull llama3.2` on `http://127.0.0.1:11434`) **OR** optional Cloud BYOK (OpenAI / Anthropic / Gemini key stored only in browser `localStorage`) — with full offline fallback when no LLM is connected.
+   - **🧭 Concept Guide (`✨ Tutor Chat`) → Google Gemini (`gemini-2.5-flash`):** Explains any skill in her preferred style (`Visual & Diagrams`, `Stories & Analogies`, `Guided Steps`, or `Puzzles`) and automatically learns which style clicks best for her.
+   - **💡 Socratic Misconception Coach (`🎯 Practice`) → Anthropic Claude (`claude-haiku-4-5`):** Diagnoses *why* she missed a question, logs recurring misconceptions locally, and lets her tap **"Try another teaching style"** without giving away the answer.
+   - **🎯 Dynamic Curriculum Builder (`✨ Custom AI Quest`) → OpenAI (`gpt-4o-mini`):** Generates fresh, schema-validated practice questions woven around her interests and misconceptions.
+   - **📊 Weekly Mentor (`⚙️ Parent & Settings`) → Grok / xAI (`grok-3-mini`):** Summarizes strengths, best teaching style, and fun next-week focus ideas.
+   - **Smart Fallback:** Paste 1 to 4 keys once in Parent Settings (or enable **Free Local Ollama** on `127.0.0.1:11434`). Any unconfigured slot automatically falls back to another configured key, Ollama, or offline mode.
 
 ## Installing on Amritha's Computer (3 Minutes)
 

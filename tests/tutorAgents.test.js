@@ -8,11 +8,13 @@ import {
 } from '../src/engine/learnerModel.js';
 import {
   callLlmProvider,
+  resolveAgentConfig,
   runConceptGuide,
   runCurriculumBuilder,
   runMentorSummary,
   runSocraticCoach
 } from '../src/services/tutorAgents.js';
+import { createDefaultAiSettings } from '../src/storage/profileStore.js';
 import { ALL_SKILL_IDS } from '../src/curriculum/index.js';
 import { createInitialProfile } from '../src/engine/adaptiveEngine.js';
 
@@ -115,5 +117,39 @@ describe('v2 learnerModel & 4 interactive tutoring agents', () => {
     );
     expect(built.ok).toBe(true);
     expect(built.item.answer).toBe('Saturn');
+  });
+
+  it('routes each of the 4 agents to its dedicated provider (Gemini, Claude, OpenAI, Grok) with smart fallback', async () => {
+    const fullCfg = {
+      ...createDefaultAiSettings(),
+      consentAccepted: true,
+      keys: { gemini: 'gem-k', anthropic: 'cla-k', openai: 'oai-k', grok: 'xai-k' }
+    };
+    expect(resolveAgentConfig(fullCfg, 'conceptGuide').provider).toBe('gemini');
+    expect(resolveAgentConfig(fullCfg, 'socraticCoach').provider).toBe('anthropic');
+    expect(resolveAgentConfig(fullCfg, 'curriculumBuilder').provider).toBe('openai');
+    expect(resolveAgentConfig(fullCfg, 'mentorSummary').provider).toBe('grok');
+
+    // Only 1 key entered -> other agents gracefully fall back to that key
+    const oneKeyCfg = {
+      ...createDefaultAiSettings(),
+      consentAccepted: true,
+      keys: { gemini: '', anthropic: 'cla-k', openai: '', grok: '' }
+    };
+    expect(resolveAgentConfig(oneKeyCfg, 'mentorSummary').provider).toBe('anthropic');
+
+    // Grok provider hits api.x.ai
+    let seenUrl = '';
+    const grokRes = await callLlmProvider(
+      { provider: 'grok', apiKey: 'xai-k', systemPrompt: 'hi', messages: [{ role: 'user', content: 'mentor' }] },
+      {
+        fetchImpl: async (url) => {
+          seenUrl = url;
+          return { ok: true, json: async () => ({ choices: [{ message: { content: 'Great week!' } }] }) };
+        }
+      }
+    );
+    expect(grokRes.ok).toBe(true);
+    expect(seenUrl).toBe('https://api.x.ai/v1/chat/completions');
   });
 });

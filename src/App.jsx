@@ -25,6 +25,7 @@ import {
 import { checkAnswer } from './engine/normalize.js';
 import {
   buildExportBackup,
+  createDefaultAiSettings,
   forgetAiKey,
   loadAiSettings,
   loadProfile,
@@ -345,21 +346,23 @@ export default function App() {
   }
 
   function updateAiConfig(patch) {
-    const next = { ...aiSettings, ...patch };
-    const isOllama = next.provider === 'ollama';
-    if (patch.consentAccepted === false) {
-      next.enabled = false;
-      next.apiKey = '';
-      forgetAiKey();
-      setAiSettings(next);
-      return;
-    }
-    if (!isOllama && !next.consentAccepted) {
-      next.enabled = false;
-    }
-    setAiSettings(next);
-    saveAiSettings(next);
+    setAiSettings((prev) => {
+      const next = {
+        ...prev,
+        ...patch,
+        keys: patch.keys ? { ...prev.keys, ...patch.keys } : prev.keys,
+        models: patch.models ? { ...prev.models, ...patch.models } : prev.models,
+        routing: patch.routing ? { ...prev.routing, ...patch.routing } : prev.routing
+      };
+      if (patch.consentAccepted === false) {
+        next.keys = { gemini: '', anthropic: '', openai: '', grok: '' };
+      }
+      saveAiSettings(next);
+      return next;
+    });
   }
+
+  const hasAnyCloudKey = Object.values(aiSettings.keys || {}).some((k) => Boolean(k && k.trim()));
 
   const displayName = profile.learnerName || 'Explorer';
   const activeSkillMeta = SKILL_MAP[activeSkillId];
@@ -944,25 +947,100 @@ export default function App() {
             </div>
 
             <div className="card">
-              <h2>🤖 Live AI Engine (Free Local Ollama OR Cloud BYOK)</h2>
+              <h2>🤖 4-Agent AI Engine (Gemini · Claude · OpenAI · Grok · Ollama)</h2>
               <p className="muted small">
-                Works 100% offline with built-in guides &amp; quests. For live conversational tutoring &amp; dynamic question generation,
-                choose <strong>Ollama (Free &amp; 100% Local on this PC)</strong> or paste a Cloud API key (stored only in localStorage, never exported).
+                One-time setup stored strictly in this browser&apos;s <code>localStorage</code> (never exported or uploaded to GitHub).
+                Paste 1 to 4 keys — if any agent&apos;s preferred key is blank, it automatically falls back to any configured key, Ollama, or offline mode.
               </p>
-              <div className="grid-3">
+
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={Boolean(aiSettings.consentAccepted)}
+                  onChange={(e) => updateAiConfig({ consentAccepted: e.target.checked })}
+                />
+                Parent consent (Cloud APIs): I understand the current question, student attempt, and chosen interest tags (never learner name or full history) will be sent from this browser to my chosen AI providers.
+              </label>
+
+              <div className="grid-2" style={{ marginTop: 10 }}>
                 <label>
-                  AI Provider
-                  <select value={aiSettings.provider} onChange={(e) => updateAiConfig({ provider: e.target.value })}>
-                    <option value="ollama">Ollama (Free Local LLM on this PC)</option>
-                    <option value="openai">OpenAI (Cloud BYOK)</option>
-                    <option value="anthropic">Anthropic Claude (Cloud BYOK)</option>
-                    <option value="gemini">Google Gemini (Cloud BYOK)</option>
-                  </select>
+                  <strong>Google Gemini</strong> — 🧭 Concept Guide (default)
+                  <input
+                    type="password"
+                    disabled={!aiSettings.consentAccepted}
+                    value={aiSettings.keys?.gemini || ''}
+                    onChange={(e) => updateAiConfig({ keys: { gemini: e.target.value } })}
+                    placeholder="Paste Gemini key (one-time)..."
+                  />
                 </label>
-                {aiSettings.provider === 'ollama' ? (
-                  <>
+                <label>
+                  <strong>Anthropic Claude</strong> — 💡 Socratic Coach (default)
+                  <input
+                    type="password"
+                    disabled={!aiSettings.consentAccepted}
+                    value={aiSettings.keys?.anthropic || ''}
+                    onChange={(e) => updateAiConfig({ keys: { anthropic: e.target.value } })}
+                    placeholder="Paste Claude key (one-time)..."
+                  />
+                </label>
+                <label>
+                  <strong>OpenAI</strong> — 🎯 Curriculum Builder (default)
+                  <input
+                    type="password"
+                    disabled={!aiSettings.consentAccepted}
+                    value={aiSettings.keys?.openai || ''}
+                    onChange={(e) => updateAiConfig({ keys: { openai: e.target.value } })}
+                    placeholder="Paste OpenAI key (one-time)..."
+                  />
+                </label>
+                <label>
+                  <strong>Grok (xAI)</strong> — 📊 Weekly Mentor (default)
+                  <input
+                    type="password"
+                    disabled={!aiSettings.consentAccepted}
+                    value={aiSettings.keys?.grok || ''}
+                    onChange={(e) => updateAiConfig({ keys: { grok: e.target.value } })}
+                    placeholder="Paste Grok (xAI) key (one-time)..."
+                  />
+                </label>
+              </div>
+
+              <div className="grid-2" style={{ marginTop: 12 }}>
+                {[
+                  ['conceptGuide', '🧭 Concept Guide Agent'],
+                  ['socraticCoach', '💡 Socratic Coach Agent'],
+                  ['curriculumBuilder', '🎯 Curriculum Builder Agent'],
+                  ['mentorSummary', '📊 Weekly Mentor Agent']
+                ].map(([role, label]) => (
+                  <label key={role}>
+                    {label}
+                    <select
+                      value={aiSettings.routing?.[role] || 'gemini'}
+                      onChange={(e) => updateAiConfig({ routing: { [role]: e.target.value } })}
+                    >
+                      <option value="gemini">Google Gemini (gemini-2.5-flash)</option>
+                      <option value="anthropic">Anthropic Claude (claude-haiku-4-5)</option>
+                      <option value="openai">OpenAI (gpt-4o-mini)</option>
+                      <option value="grok">Grok / xAI (grok-3-mini)</option>
+                      <option value="ollama">Ollama (Free Local LLM)</option>
+                    </select>
+                  </label>
+                ))}
+              </div>
+
+              <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(aiSettings.ollamaEnabled)}
+                    onChange={(e) => updateAiConfig({ ollamaEnabled: e.target.checked })}
+                  />
+                  Also enable Free Local Ollama fallback (requires <code>OLLAMA_ORIGINS=* ollama serve</code> on 127.0.0.1:11434)
+                </label>
+                {aiSettings.ollamaEnabled && (
+                  <div className="grid-2">
                     <label>
-                      Local Ollama URL (localhost only)
+                      Local Ollama URL
                       <input
                         type="text"
                         value={aiSettings.ollamaUrl || OLLAMA_DEFAULT_URL}
@@ -974,68 +1052,26 @@ export default function App() {
                       Ollama Model
                       <input
                         type="text"
-                        value={aiSettings.model}
-                        onChange={(e) => updateAiConfig({ model: e.target.value })}
+                        value={aiSettings.models?.ollama || ''}
+                        onChange={(e) => updateAiConfig({ models: { ollama: e.target.value } })}
                         placeholder={OLLAMA_DEFAULT_MODEL}
                       />
                     </label>
-                  </>
-                ) : (
-                  <>
-                    <label>
-                      API Key (localStorage only)
-                      <input
-                        type="password"
-                        disabled={!aiSettings.consentAccepted}
-                        value={aiSettings.apiKey}
-                        onChange={(e) => updateAiConfig({ apiKey: e.target.value })}
-                        placeholder="Accept consent below first..."
-                      />
-                    </label>
-                    <label>
-                      Model (optional)
-                      <input
-                        type="text"
-                        value={aiSettings.model}
-                        onChange={(e) => updateAiConfig({ model: e.target.value })}
-                        placeholder="Default fast model"
-                      />
-                    </label>
-                  </>
+                  </div>
                 )}
               </div>
 
-              {aiSettings.provider === 'ollama' ? (
-                <label className="checkbox-row">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(aiSettings.enabled)}
-                    onChange={(e) => updateAiConfig({ enabled: e.target.checked })}
-                  />
-                  Enable Local Ollama Tutor (requires Ollama running locally on 127.0.0.1:11434)
-                </label>
-              ) : (
-                <label className="checkbox-row">
-                  <input
-                    type="checkbox"
-                    checked={aiSettings.consentAccepted}
-                    onChange={(e) => updateAiConfig({ consentAccepted: e.target.checked, enabled: e.target.checked })}
-                  />
-                  Parent consent: I understand the current question, student attempt, and chosen interest tags (never learner name or full history) will be sent from this browser to my chosen AI provider.
-                </label>
-              )}
-
-              {(aiSettings.consentAccepted || aiSettings.apiKey) && (
-                <div className="action-row">
+              {(aiSettings.consentAccepted || hasAnyCloudKey) && (
+                <div className="action-row" style={{ marginTop: 12 }}>
                   <button
                     className="btn ghost"
                     onClick={() => {
                       forgetAiKey();
-                      setAiSettings({ enabled: false, consentAccepted: false, provider: 'ollama', apiKey: '', model: '', ollamaUrl: OLLAMA_DEFAULT_URL });
-                      setStatusBanner('AI API key forgotten and removed from localStorage.');
+                      setAiSettings(createDefaultAiSettings());
+                      setStatusBanner('All API keys forgotten and removed from localStorage.');
                     }}
                   >
-                    🗑️ Forget API Key
+                    🗑️ Forget All API Keys
                   </button>
                 </div>
               )}

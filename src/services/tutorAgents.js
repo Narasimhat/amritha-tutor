@@ -11,9 +11,62 @@
 
 import { TEACHING_STYLES, sanitizeShortText, sanitizeTag, validateDynamicItem } from '../engine/learnerModel.js';
 import { SKILL_MAP } from '../curriculum/index.js';
+import { CLOUD_PROVIDERS, DEFAULT_AGENT_ROUTING } from '../storage/profileStore.js';
 
 export const OLLAMA_DEFAULT_URL = 'http://127.0.0.1:11434';
 export const OLLAMA_DEFAULT_MODEL = 'llama3.2';
+
+/**
+ * Resolve the active provider + credentials for a given agent role.
+ * Prefers the assigned provider (Gemini/Claude/OpenAI/Grok/Ollama), and if unconfigured,
+ * automatically falls back to any configured provider (or Ollama) so 1..4 keys all work seamlessly.
+ */
+export function resolveAgentConfig(aiConfig, agentRole) {
+  if (!aiConfig) return { enabled: false };
+  // Direct single-provider config (e.g. tests or legacy caller)
+  if (typeof aiConfig.provider === 'string' && !aiConfig.keys) {
+    return aiConfig;
+  }
+
+  const preferred = aiConfig.routing?.[agentRole] || DEFAULT_AGENT_ROUTING[agentRole] || 'gemini';
+  const keys = aiConfig.keys || {};
+  const models = aiConfig.models || {};
+  const canUseCloud = Boolean(aiConfig.consentAccepted);
+
+  const tryProvider = (p) => {
+    if (p === 'ollama') {
+      if (!aiConfig.ollamaEnabled) return null;
+      return {
+        enabled: true,
+        provider: 'ollama',
+        ollamaUrl: aiConfig.ollamaUrl || OLLAMA_DEFAULT_URL,
+        model: models.ollama || OLLAMA_DEFAULT_MODEL
+      };
+    }
+    if (canUseCloud && keys[p] && String(keys[p]).trim()) {
+      return {
+        enabled: true,
+        provider: p,
+        apiKey: String(keys[p]).trim(),
+        model: models[p] || ''
+      };
+    }
+    return null;
+  };
+
+  const direct = tryProvider(preferred);
+  if (direct) return direct;
+
+  // Smart fallback: try any other configured cloud provider, then Ollama
+  for (const p of CLOUD_PROVIDERS) {
+    const fb = tryProvider(p);
+    if (fb) return fb;
+  }
+  const ollamaFb = tryProvider('ollama');
+  if (ollamaFb) return ollamaFb;
+
+  return { enabled: false };
+}
 
 export function sanitizeOllamaUrl(raw) {
   const trimmed = String(raw || '').trim().replace(/\/+$/, '');
@@ -121,6 +174,26 @@ export async function callLlmProvider(
       return text ? { ok: true, text } : { ok: false, offlineFallback: true, error: 'Empty Gemini reply' };
     }
 
+    if (provider === 'grok') {
+      const response = await fetchImpl('https://api.x.ai/v1/chat/completions', {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${key}`
+        },
+        body: JSON.stringify({
+          model: model || 'grok-3-mini',
+          max_tokens: maxTokens,
+          messages: [{ role: 'system', content: systemPrompt }, ...messages]
+        })
+      });
+      if (!response.ok) return { ok: false, offlineFallback: true, error: `Grok HTTP ${response.status}` };
+      const data = await response.json();
+      const text = data?.choices?.[0]?.message?.content || '';
+      return text ? { ok: true, text } : { ok: false, offlineFallback: true, error: 'Empty Grok reply' };
+    }
+
     // Default: OpenAI
     const response = await fetchImpl('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
@@ -177,9 +250,10 @@ export async function runConceptGuide(
     ? [...chatHistory.slice(-6), { role: 'user', content: userQuestion || 'Can you explain that another way?' }]
     : [{ role: 'user', content: userQuestion || `Please teach me "${skill.title}" (Tier ${tier}) using the ${styleId} method!` }];
 
-  if (aiConfig?.enabled) {
-    const res = await callLlmProvider({ ...aiConfig, systemPrompt, messages, maxTokens: 320 }, opts);
-    if (res.ok) return { ok: true, source: aiConfig.provider, text: res.text, styleUsed: styleId };
+  const resolved = resolveAgentConfig(aiConfig, 'conceptGuide');
+  if (resolved?.enabled) {
+    const res = await callLlmProvider({ ...resolved, systemPrompt, messages, maxTokens: 320 }, opts);
+    if (res.ok) return { ok: true, source: resolved.provider, text: res.text, styleUsed: styleId };
   }
 
   // Offline adaptive fallback tailored by teaching style
@@ -221,9 +295,10 @@ export async function runSocraticCoach(
     expectedAnswer ? `(For your diagnosis only, NEVER reveal this answer: ${expectedAnswer})` : ''
   ].join('\n');
 
-  if (aiConfig?.enabled) {
+  const resolved = resolveAgentConfig(aiConfig, 'socraticCoach');
+  if (resolved?.enabled) {
     const res = await callLlmProvider(
-      { ...aiConfig, systemPrompt, messages: [{ role: 'user', content: userMsg }], maxTokens: 260 },
+      { ...resolved, systemPrompt, messages: [{ role: 'user', content: userMsg }], maxTokens: 260 },
       opts
     );
     if (res.ok) {
@@ -236,7 +311,7 @@ export async function runSocraticCoach(
             : String(parsed.coaching);
           return {
             ok: true,
-            source: aiConfig.provider,
+            source: resolved.provider,
             coaching: safeCoaching,
             misconceptionTag: parsed.misconceptionTag ? sanitizeTag(parsed.misconceptionTag) : null,
             misconceptionNote: parsed.misconceptionNote ? sanitizeShortText(parsed.misconceptionNote, 140) : null,
@@ -251,7 +326,7 @@ export async function runSocraticCoach(
         : res.text;
       return {
         ok: true,
-        source: aiConfig.provider,
+        source: resolved.provider,
         coaching: safeFallbackText,
         misconceptionTag: null,
         misconceptionNote: null,
@@ -299,19 +374,20 @@ export async function runCurriculumBuilder(
     skillMisconceptionTags ? `<misconception_tags>${skillMisconceptionTags}</misconception_tags>` : 'Create an engaging fresh question.'
   ].join('\n');
 
-  if (!aiConfig?.enabled) {
+  const resolved = resolveAgentConfig(aiConfig, 'curriculumBuilder');
+  if (!resolved?.enabled) {
     return {
       ok: false,
-      error: 'Enable Ollama (free local AI) or a Cloud API key in Parent & Settings to generate custom AI quests.'
+      error: 'Enable Ollama (free local AI) or add an API key in Parent & Settings to generate custom AI quests.'
     };
   }
 
   const res = await callLlmProvider(
-    { ...aiConfig, systemPrompt, messages: [{ role: 'user', content: userMsg }], maxTokens: 420 },
+    { ...resolved, systemPrompt, messages: [{ role: 'user', content: userMsg }], maxTokens: 420 },
     opts
   );
   if (!res.ok) {
-    return { ok: false, error: `Could not reach ${aiConfig.provider} (${res.error}). Offline practice quests are still ready!` };
+    return { ok: false, error: `Could not reach ${resolved.provider} (${res.error}). Offline practice quests are still ready!` };
   }
 
   try {
@@ -324,7 +400,7 @@ export async function runCurriculumBuilder(
     if (!validated) {
       return { ok: false, error: 'Generated question failed safety/format validation. Try again!' };
     }
-    return { ok: true, source: aiConfig.provider, item: validated };
+    return { ok: true, source: resolved.provider, item: validated };
   } catch {
     return { ok: false, error: 'Could not parse generated question JSON. Try again!' };
   }
@@ -347,16 +423,17 @@ export async function runMentorSummary({ aiConfig, profile, learnerModel }, opts
     misconceptions: topMisconceptions.map((m) => ({ skill: SKILL_MAP[m.skillId]?.title || m.skillId, tag: sanitizeTag(m.tag), count: m.count }))
   };
 
-  if (aiConfig?.enabled) {
+  const resolved = resolveAgentConfig(aiConfig, 'mentorSummary');
+  if (resolved?.enabled) {
     const systemPrompt = [
       'You are the Weekly Learning Mentor summarizing an 11-year-old student’s anonymized skill metrics for her parent.',
       'Write 4 concise bullet points: (1) Strengths to celebrate, (2) What teaching style works best, (3) Top 2 focus skills & misconceptions for next week, (4) One fun offline family activity.'
     ].join(' ');
     const res = await callLlmProvider(
-      { ...aiConfig, systemPrompt, messages: [{ role: 'user', content: JSON.stringify(compactData) }], maxTokens: 340 },
+      { ...resolved, systemPrompt, messages: [{ role: 'user', content: JSON.stringify(compactData) }], maxTokens: 340 },
       opts
     );
-    if (res.ok) return { ok: true, source: aiConfig.provider, text: res.text };
+    if (res.ok) return { ok: true, source: resolved.provider, text: res.text };
   }
 
   // Deterministic offline Mentor summary
