@@ -1,0 +1,214 @@
+.studio {
+  margin-bottom: 18px;
+  overflow-wrap: anywhere;
+  --leaf: #116555;
+}
+.studio .sky {
+  display: grid;
+  grid-template-columns: 1.55fr 1fr;
+  gap: 28px;
+  align-items: center;
+  padding: 30px;
+  border-radius: 22px;
+  background:
+    radial-gradient(circle at 62% 0%, #347b84, transparent 55%),
+    linear-gradient(120deg, #153251, #125e58);
+  color: white;
+}
+.studio small {
+  display: block;
+  font-size: 0.78rem;
+  letter-spacing: 0.055em;
+  font-weight: 650;
+}
+.sky h2 {
+  font-size: clamp(1.6rem, 4vw, 2.1rem);
+  margin: 8px 0;
+}
+.sky p {
+  max-width: 48ch;
+  color: #ddf6f1;
+}
+.sky .btn {
+  background: #cef5bd;
+  color: #154238;
+}
+.shortcuts {
+  display: grid;
+  gap: 8px;
+}
+.studio button {
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+}
+.studio button:disabled {
+  opacity: 0.55;
+}
+.shortcuts button {
+  border: 1px solid #ffffff42;
+  background: #ffffff14;
+  border-radius: 12px;
+  padding: 10px 16px;
+  text-align: left;
+  color: white;
+}
+.shortcuts button:hover {
+  background: #ffffff30;
+}
+.shortcuts small {
+  color: #bcf1d0;
+}
+.studio nav,
+.chips {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.chips {
+  margin: 16px 0;
+}
+.studio nav button,
+.chips button {
+  font-size: 0.92rem;
+  border-radius: 24px;
+  padding: 9px 14px;
+  color: #234843;
+  background: #edf4ef;
+  border: 1px solid #dae7de;
+}
+.studio button:is([aria-pressed='true'], [aria-current='page']),
+.studio .btn.primary {
+  background: var(--leaf);
+  color: white;
+}
+.studio nav button:hover,
+.chips button:hover,
+.tiles button:hover {
+  border-color: var(--leaf);
+}
+.studio label {
+  display: grid;
+  gap: 6px;
+  margin: 14px 0;
+  font-weight: 600;
+}
+.studio :is(input:not([type='checkbox']), textarea, select) {
+  display: block;
+  font: inherit;
+  font-weight: 400;
+  border-radius: 9px;
+  background: white;
+  color: #203449;
+  padding: 10px;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #bdcdd0;
+}
+.studio label.tick {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.tick input {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  accent-color: var(--leaf);
+}
+.studio .day {
+  display: grid;
+  gap: 12px;
+  align-items: center;
+  grid-template-columns: 110px 2fr 1fr 95px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--border);
+}
+.studio .current,
+.studio .coach {
+  background: #edf8ef;
+  border-radius: 12px;
+}
+.studio .coach {
+  padding: 18px;
+  margin: 14px 0;
+  white-space: pre-line;
+}
+.studio .coach small {
+  margin: 10px 0;
+}
+.studio .tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 255px), 1fr));
+  gap: 12px;
+  margin: 18px 0;
+}
+.tiles > button,
+.studio .box {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  text-align: left;
+  padding: 18px;
+  border: 1px solid #d5e6e1;
+  background: #f8fbfa;
+  border-radius: 14px;
+  color: #36505b;
+  min-width: 0;
+}
+.tiles > button {
+  font-weight: 400;
+}
+.tiles small,
+.studio summary {
+  color: var(--leaf);
+}
+.tiles strong {
+  font-size: 1.12rem;
+  color: #153251;
+}
+.studio details:not(.card),
+.milestone {
+  border-top: 1px solid var(--border);
+  padding: 14px 0;
+}
+.studio summary {
+  font-weight: 700;
+  cursor: pointer;
+}
+.studio progress {
+  display: block;
+  width: 100%;
+  accent-color: var(--leaf);
+  margin-bottom: 15px;
+}
+.studio img {
+  max-width: 100%;
+}
+.studio article p {
+  white-space: pre-wrap;
+}
+.studio table {
+  width: 100%;
+  text-align: left;
+}
+.studio :is(th, td) {
+  padding: 8px;
+}
+@media (max-width: 740px) {
+  .studio .sky,
+  .studio .day {
+    grid-template-columns: 1fr;
+    padding: 16px;
+    gap: 8px;
+  }
+  .studio .day .link-btn {
+    text-align: left;
+  }
+  .studio .tick {
+    margin: 5px 0;
+  }
+  .studio .card {
+    padding: 15px;
+  }
+}

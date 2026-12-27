@@ -1,3 +1,5 @@
+import Studio from './mentor/Studio.jsx';
+import {useNotebook} from './mentor/store.js';
 import React, { useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import {
@@ -66,6 +68,7 @@ import {
 const TIER_LABELS = { 1: 'Tier 1 · Explorer', 2: 'Tier 2 · Builder', 3: 'Tier 3 · Challenger' };
 
 export default function App() {
+  const notebook = useNotebook();
   const initialLoad = useMemo(() => loadProfile(ALL_SKILL_IDS), []);
   const [profile, setProfile] = useState(initialLoad.profile);
   const [corruptNotice, setCorruptNotice] = useState(initialLoad.recoveredFromCorrupt);
@@ -599,6 +602,7 @@ export default function App() {
 
       <nav className="nav-tabs" aria-label="Main navigation">
         <button className={tab === 'home' ? 'active' : ''} onClick={() => setTab('home')}>🏠 Today&apos;s Quest</button>
+        <button className={tab === 'mentor' ? 'active' : ''} onClick={() => setTab('mentor')}>🌱 Mira</button>
         <button className={tab === 'tutor' ? 'active' : ''} onClick={() => setTab('tutor')}>✨ Tutor Chat</button>
         <button className={tab === 'diagnostic' ? 'active' : ''} onClick={startDiagnostic}>🧭 Skill Check</button>
         <button className={tab === 'practice' ? 'active' : ''} onClick={() => currentItem ? setTab('practice') : startPractice(recommendedSkills[0]?.skillId || 'math.fractions')}>🎯 Practice</button>
@@ -621,6 +625,7 @@ export default function App() {
       )}
 
       <main className="main-content">
+        <Studio notebook={notebook} profile={profile} tab={tab} setTab={setTab} startPractice={startPractice} aiSettings={aiSettings}/>
         {tab === 'home' && (
           <section className="stack">
             {!profile.diagnosticCompleted && (
@@ -1038,7 +1043,7 @@ export default function App() {
             <div className="card">
               <h2>📊 Parent Progress Summary</h2>
               <p className="muted">
-                All progress is stored locally in this browser (<code>amritha.profile.v1</code>). Nothing is sent to any server.
+                All progress is stored locally in this browser (<code>amritha.profile.v1</code>). Optional AI features use your configured provider.
               </p>
               <div className="form-inline">
                 <label>

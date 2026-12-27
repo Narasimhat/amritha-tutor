@@ -1,4 +1,4 @@
-const CACHE_NAME = 'amritha-tutor-v2';
+const CACHE_NAME = 'amritha-tutor-v3';
 const PRECACHE_URLS = [
   './',
   './index.html',
